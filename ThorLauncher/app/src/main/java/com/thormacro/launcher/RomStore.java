@@ -36,8 +36,15 @@ public final class RomStore {
         public String coverPath = "";
 
         public String cleanName() {
-            int dot = fileName.lastIndexOf('.');
-            String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+            String src = (title != null && !title.isEmpty() && path != null && path.startsWith("peanuts://"))
+                    ? title : fileName;
+            int dot = src.lastIndexOf('.');
+            String base = (dot > 0 && !src.contains(" ")) ? src.substring(0, dot)
+                    : (src.toLowerCase(Locale.ROOT).endsWith(".nup") || src.toLowerCase(Locale.ROOT).endsWith(".nsp")
+                    || src.toLowerCase(Locale.ROOT).endsWith(".xci") || src.toLowerCase(Locale.ROOT).endsWith(".iso")
+                    || src.toLowerCase(Locale.ROOT).endsWith(".chd") || src.toLowerCase(Locale.ROOT).endsWith(".zip")
+                    || src.toLowerCase(Locale.ROOT).endsWith(".7z") || dot > src.length() - 6 && dot > 0)
+                    ? src.substring(0, dot) : src;
             String clean = TAGS.matcher(base).replaceAll("").trim();
             return clean.isEmpty() ? base : clean;
         }
@@ -152,10 +159,11 @@ public final class RomStore {
         }
     }
 
-    /** Escaneia todas as pastas configuradas da plataforma (interno e/ou microSD). */
+    /** Escaneia todas as pastas configuradas da plataforma (interno e/ou microSD) + jogos buildados no Peanuts Native. */
     public static List<Game> scan(Context c, Platforms.Spec spec) {
         List<String> dirs = foldersFor(c, spec.id);
-        if (dirs.isEmpty()) {
+        boolean isSwitch = "switch".equals(spec.id);
+        if (dirs.isEmpty() && !isSwitch) {
             saveCached(c, spec.id, Collections.emptyList());
             return new ArrayList<>();
         }
@@ -165,11 +173,12 @@ public final class RomStore {
 
         List<File> found = new ArrayList<>();
         Map<File, File> fileRootMap = new HashMap<>();
+        int maxDepth = isSwitch ? 3 : 2;
         for (String dirPath : dirs) {
             File root = new File(dirPath);
             if (!root.exists() || !root.isDirectory()) continue;
             int before = found.size();
-            collect(root, spec, 0, found);
+            collect(root, spec, 0, maxDepth, found);
             for (int i = before; i < found.size(); i++) {
                 fileRootMap.put(found.get(i), root);
             }
@@ -196,20 +205,140 @@ public final class RomStore {
                 g = new Game();
                 g.path = abs;
                 g.fileName = f.getName();
-                g.title = g.cleanName();
+                g.title = smartTitle(f, g);
             }
             if (g.coverPath.isEmpty() || !new File(g.coverPath).exists()) {
                 g.coverPath = findLocalCover(fileRootMap.get(f), f);
             }
             result.add(g);
         }
+
+        if (isSwitch) {
+            scanPeanutsBuilt(c, dirs, prev, seenPaths, result);
+        }
+
         Collections.sort(result, (x, y) -> x.title.compareToIgnoreCase(y.title));
         saveCached(c, spec.id, result);
         return result;
     }
 
-    private static void collect(File dir, Platforms.Spec spec, int depth, List<File> out) {
-        if (depth > 2) return;
+    private static String smartTitle(File f, Game g) {
+        String clean = g.cleanName();
+        String low = clean.toLowerCase(Locale.ROOT);
+        if (f.getName().toLowerCase(Locale.ROOT).endsWith(".nup")
+                && (low.equals("base") || low.equals("game") || clean.matches("[0-9A-Fa-f]{16}"))) {
+            File parent = f.getParentFile();
+            if (parent != null) {
+                String pn = parent.getName();
+                String plow = pn.toLowerCase(Locale.ROOT);
+                if (!plow.equals("switch") && !plow.equals("nsw") && !plow.equals("peanuts")
+                        && !plow.equals("peanutsnative") && !plow.equals("games") && !plow.equals("roms")) {
+                    return TAGS.matcher(pn).replaceAll("").trim();
+                }
+            }
+            if (clean.matches("[0-9A-Fa-f]{16}")) {
+                String resolved = resolvePeanutsTitle(clean.toUpperCase(Locale.ROOT));
+                if (resolved != null) return resolved;
+            }
+        }
+        return clean;
+    }
+
+    /** Detecta jogos ja buildados no Peanuts Native (Android/data/<pkg>/files/packs/<TITLE_ID>/pack.tsv). */
+    private static void scanPeanutsBuilt(Context c, List<String> switchDirs, Map<String, Game> prev,
+                                         Set<String> seenPaths, List<Game> result) {
+        String[] pkgs = {"dev.nxnative.android.peanuts", "dev.bananative.android", "dev.nxnative.android"};
+        String activePkg = null;
+        for (String p : pkgs) {
+            if (Platforms.isInstalled(c, p)) {
+                activePkg = p;
+                break;
+            }
+        }
+        if (activePkg == null) return;
+
+        Set<String> builtIds = new HashSet<>();
+        // 1) Le packs/<TITLE_ID>/pack.tsv na pasta interna do Peanuts via Shizuku
+        if (Sh.ready()) {
+            String base = "/storage/emulated/0/Android/data/" + activePkg + "/files/packs";
+            Sh.Result r = Sh.execSync("ls -1 " + base + " 2>/dev/null");
+            if (r.ok() && !r.out.isEmpty()) {
+                for (String line : r.out.split("\n")) {
+                    String id = line.trim().toUpperCase(Locale.ROOT);
+                    if (id.matches("0[14]00[0-9A-F]{12}")) builtIds.add(id);
+                }
+            }
+        }
+        // 2) Tambem verifica pastas customizadas de build (<dir>/<TITLE_ID>/pack/pack.tsv ou <TITLE_ID>-work)
+        for (String dirPath : switchDirs) {
+            File root = new File(dirPath);
+            File[] sub = root.listFiles();
+            if (sub == null) continue;
+            for (File f : sub) {
+                if (!f.isDirectory()) continue;
+                String name = f.getName().toUpperCase(Locale.ROOT);
+                if (name.matches("0[14]00[0-9A-F]{12}") && new File(f, "pack/pack.tsv").isFile()) {
+                    builtIds.add(name);
+                } else if (name.endsWith("-WORK") && name.length() == 21) {
+                    String id = name.substring(0, 16);
+                    if (id.matches("0[14]00[0-9A-F]{12}")) builtIds.add(id);
+                }
+            }
+        }
+
+        for (String tid : builtIds) {
+            String key = "peanuts://" + activePkg + "/" + tid;
+            if (!seenPaths.add(key)) continue;
+            Game g = prev.get(key);
+            if (g == null) {
+                g = new Game();
+                g.path = key;
+                g.fileName = tid + ".nup";
+                String name = resolvePeanutsTitle(tid);
+                g.title = (name != null ? name : tid) + " [Peanuts]";
+            } else if (g.title.startsWith(tid)) {
+                String name = resolvePeanutsTitle(tid);
+                if (name != null) g.title = name + " [Peanuts]";
+            }
+            result.add(g);
+        }
+    }
+
+    /** Busca o nome oficial do jogo pelo Title ID no repositorio do Peanuts Native. */
+    private static String resolvePeanutsTitle(String titleId) {
+        try {
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(
+                    "https://raw.githubusercontent.com/igawa6/peanuts-native/main/dm/games/" + titleId + "/README.md")
+                    .openConnection();
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(6000);
+            conn.setRequestProperty("User-Agent", "ThorMacroLauncher/1.0");
+            if (conn.getResponseCode() != 200) {
+                conn.disconnect();
+                return null;
+            }
+            try (java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    line = line.trim();
+                    if (line.startsWith("# ")) {
+                        String t = line.substring(2).trim();
+                        int paren = t.indexOf("(`");
+                        if (paren > 0) t = t.substring(0, paren).trim();
+                        if (!t.isEmpty()) return t;
+                    }
+                }
+            } finally {
+                conn.disconnect();
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static void collect(File dir, Platforms.Spec spec, int depth, int maxDepth, List<File> out) {
+        if (depth > maxDepth) return;
         File[] files = dir.listFiles();
         if (files == null) return;
         for (File f : files) {
@@ -220,7 +349,7 @@ public final class RomStore {
                 if (low.equals("media") || low.equals("images") || low.equals("boxart") || low.equals("covers")) {
                     continue;
                 }
-                collect(f, spec, depth + 1, out);
+                collect(f, spec, depth + 1, maxDepth, out);
             } else if (f.isFile() && spec.matchesExt(name)) {
                 out.add(f);
             }

@@ -934,8 +934,8 @@ final class PlatformsView {
             h.badge.setImageBitmap(Platforms.badgeBitmap(a, s));
             h.name.setText(s.name);
             List<String> dirs = RomStore.foldersFor(a, s.id);
-            Integer cnt = gameCounts.get(s.id);
-            h.sub.setText(dirs.isEmpty() ? "SEM PASTA" : ((cnt == null ? 0 : cnt) + " JOGOS"));
+            int cnt = gameCounts.containsKey(s.id) ? gameCounts.get(s.id) : 0;
+            h.sub.setText((dirs.isEmpty() && cnt == 0) ? "SEM PASTA" : (cnt + " JOGOS"));
 
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {

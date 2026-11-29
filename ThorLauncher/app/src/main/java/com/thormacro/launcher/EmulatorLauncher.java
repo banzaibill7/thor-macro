@@ -11,6 +11,11 @@ public final class EmulatorLauncher {
     private EmulatorLauncher() {}
 
     public static void launch(LauncherActivity a, Platforms.Spec spec, RomStore.Game game) {
+        // Jogo ja buildado no Peanuts Native (peanuts://<pkg>/<TITLE_ID>): abre direto pelo title_id!
+        if (game.path != null && game.path.startsWith("peanuts://")) {
+            launchPeanutsTitle(a, game.path);
+            return;
+        }
         Platforms.EmuPreset emu = Platforms.resolveEmulator(a, spec);
         if (emu == null) {
             Ui.toast(a, "Nenhum emulador selecionado para " + spec.name + ". Aperte Select > ESCOLHER EMULADOR.");
@@ -46,6 +51,24 @@ public final class EmulatorLauncher {
                 Ui.toast(a, "Erro ao abrir no " + emu.name + ": " + t2.getMessage());
             }
         }
+    }
+
+    private static void launchPeanutsTitle(LauncherActivity a, String peanutsUri) {
+        String rest = peanutsUri.substring("peanuts://".length());
+        int slash = rest.indexOf('/');
+        if (slash <= 0) return;
+        String pkg = rest.substring(0, slash);
+        String titleId = rest.substring(slash + 1);
+        ComponentName cn = new ComponentName(pkg, "dev.peanuts.launch.LaunchActivity");
+        if (a.getPackageManager().resolveActivity(new Intent().setComponent(cn), 0) == null) {
+            cn = new ComponentName(pkg, pkg + ".Launch");
+        }
+        Intent i = new Intent();
+        i.setComponent(cn);
+        i.putExtra("title_id", titleId);
+        i.putExtra("run", true);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        a.startOn(i, a.myDisplayId());
     }
 
     private static Intent buildIntent(LauncherActivity a, Platforms.EmuPreset emu, File file, Uri contentUri) {
