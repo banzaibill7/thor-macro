@@ -611,7 +611,7 @@ final class PlatformsView {
                     Sh.bg(() -> {
                         Scraper.Outcome o = Scraper.scrapeOne(a, spec, g);
                         if (o.ok) {
-                            coverCache.remove(g.coverPath);
+                            if (g.coverPath != null && !g.coverPath.isEmpty()) coverCache.remove(g.coverPath);
                             RomStore.saveCached(a, spec.id, games);
                         }
                         Sh.main(() -> {
@@ -733,7 +733,7 @@ final class PlatformsView {
                 done++;
                 if (o.ok) {
                     okCount++;
-                    coverCache.remove(g.coverPath);
+                    if (g.coverPath != null && !g.coverPath.isEmpty()) coverCache.remove(g.coverPath);
                     RomStore.saveCached(a, spec.id, snap);
                     Sh.main(() -> {
                         if (openSpec == spec) {

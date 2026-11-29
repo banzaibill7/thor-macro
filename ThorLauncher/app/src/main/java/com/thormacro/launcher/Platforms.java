@@ -215,9 +215,16 @@ public final class Platforms {
                     new EmuPreset[]{
                             view("cemu", "Cemu", "info.cemu.cemu", "info.cemu.cemu.emulation.EmulationActivity")
                     }),
-            new Spec("switch", "Nintendo Switch", "NSW", 225, "Nintendo - Nintendo Switch",
-                    new String[]{"nsp", "xci", "nca"}, new String[]{"switch", "nsw"},
+            new Spec("switch", "Nintendo Switch", "NSW", 225, "",
+                    new String[]{"nsp", "xci", "nca", "nup", "nsz", "xcz", "nro", "nso"},
+                    new String[]{"switch", "nsw", "peanutsnative", "peanuts"},
                     new EmuPreset[]{
+                            new EmuPreset("peanuts", "Peanuts Native", "dev.nxnative.android.peanuts",
+                                    "dev.peanuts.launch.LaunchActivity", "android.intent.action.VIEW", "game", null, "peanuts"),
+                            new EmuPreset("bananative", "Peanuts Native (Release)", "dev.bananative.android",
+                                    "dev.peanuts.launch.LaunchActivity", "android.intent.action.VIEW", "game", null, "peanuts"),
+                            new EmuPreset("nxnative", "Peanuts Native (Test)", "dev.nxnative.android",
+                                    "dev.peanuts.launch.LaunchActivity", "android.intent.action.VIEW", "game", null, "peanuts"),
                             nfc("eden", "Eden", "dev.eden.eden_emulator", "org.yuzu.yuzu_emu.activities.EmulationActivity"),
                             nfc("eden_nightly", "Eden Nightly", "dev.eden.eden_emulator.nightly", "org.yuzu.yuzu_emu.activities.EmulationActivity"),
                             nfc("eden_duo", "Eden Duo", "dev.igawa6.edenduo", "org.yuzu.yuzu_emu.activities.EmulationActivity"),
@@ -229,7 +236,6 @@ public final class Platforms {
                             nfc("yuzu", "Yuzu", "org.yuzu.yuzu_emu", "org.yuzu.yuzu_emu.activities.EmulationActivity"),
                             extraPath("kenjinx", "Kenji-NX", "org.kenjinx.android", "org.kenjinx.android.MainActivity", "org.kenjinx.android.LAUNCH_GAME", "bootPath"),
                             extraPath("benjisc", "Benji-SC", "org.benjisc.android", "org.kenjinx.android.MainActivity", "org.kenjinx.android.LAUNCH_GAME", "bootPath"),
-                            extraPath("peanuts", "Peanuts Native", "dev.nxnative.android.peanuts", "dev.nxnative.android.peanuts.Launch", "android.intent.action.VIEW", "game"),
                             nfc("lemon", "Lemon", "dev.lemon.lemon_emulator", "dev.lemon.lemon_emu.activities.EmulationActivity"),
                             nfc("lemon_lite", "Lemon Lite", "dev.lemon.lemon_emulator.lite", "dev.lemon.lemon_emu.activities.EmulationActivity"),
                             view("skyline", "Skyline", "skyline.emu", "emu.skyline.EmulationActivity")

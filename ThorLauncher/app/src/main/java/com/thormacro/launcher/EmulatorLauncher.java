@@ -23,7 +23,7 @@ public final class EmulatorLauncher {
         }
 
         Uri contentUri = RomProvider.uriFor(a, file);
-        Intent intent = buildIntent(emu, file, contentUri);
+        Intent intent = buildIntent(a, emu, file, contentUri);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -48,7 +48,7 @@ public final class EmulatorLauncher {
         }
     }
 
-    private static Intent buildIntent(Platforms.EmuPreset emu, File file, Uri contentUri) {
+    private static Intent buildIntent(LauncherActivity a, Platforms.EmuPreset emu, File file, Uri contentUri) {
         String path = file.getAbsolutePath();
         String act = emu.action != null ? emu.action : Intent.ACTION_VIEW;
         Intent i = new Intent(act);
@@ -59,6 +59,22 @@ public final class EmulatorLauncher {
         }
 
         switch (emu.kind) {
+            case "peanuts": {
+                // Peanuts Native: usa dev.peanuts.launch.LaunchActivity (ou fallback <pkg>.Launch)
+                ComponentName cn = new ComponentName(emu.pkg, "dev.peanuts.launch.LaunchActivity");
+                if (a.getPackageManager().resolveActivity(new Intent().setComponent(cn), 0) == null) {
+                    cn = new ComponentName(emu.pkg, emu.pkg + ".Launch");
+                }
+                i.setComponent(cn);
+                i.setAction(Intent.ACTION_VIEW);
+                i.setData(contentUri);
+                i.putExtra("game", path);
+                java.util.regex.Matcher tid = java.util.regex.Pattern.compile("(0100[0-9A-Fa-f]{12})").matcher(path);
+                if (tid.find()) {
+                    i.putExtra("title_id", tid.group(1).toUpperCase(java.util.Locale.US));
+                }
+                return i;
+            }
             case "retroarch": {
                 i.setAction(Intent.ACTION_MAIN);
                 i.putExtra("ROM", path);
