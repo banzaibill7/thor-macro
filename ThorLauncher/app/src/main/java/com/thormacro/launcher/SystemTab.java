@@ -144,6 +144,7 @@ final class SystemTab implements LauncherActivity.Tab {
                 + "echo '> Modificar configuracoes (brilho/rotacao)'; appops set " + p + " WRITE_SETTINGS allow 2>&1\n"
                 + "echo '> Sobrepor apps (barra flutuante)'; appops set " + p + " SYSTEM_ALERT_WINDOW allow 2>&1\n"
                 + "echo '> Mostrar notificacoes'; pm grant " + p + " android.permission.POST_NOTIFICATIONS 2>&1\n"
+                + "echo '> Nome da rede Wi-Fi'; pm grant " + p + " android.permission.ACCESS_FINE_LOCATION 2>&1\n"
                 + "echo '> Ler notificacoes (aba AVISOS)'; cmd notification allow_listener " + Sh.q(listener) + " 2>&1\n"
                 + "echo '> Sem restricao de bateria'; cmd deviceidle whitelist +" + p + " 2>&1\n"
                 + "echo '> Shizuku: permite iniciar no boot'; pm grant " + Sh.SHIZUKU_PKG + " android.permission.WRITE_SECURE_SETTINGS 2>&1\n"

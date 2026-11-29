@@ -119,7 +119,7 @@ final class NotifTab implements LauncherActivity.Tab, NotifListener.Listener {
         r.setOnClickListener(v -> open(sbn));
 
         ImageView iv = new ImageView(a);
-        iv.setImageDrawable(Apps.icon(a, sbn.getPackageName()));
+        iv.setImageBitmap(Apps.iconBitmap(a, sbn.getPackageName()));
         r.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 32), Ui.dp(a, 32)));
 
         LinearLayout info = Ui.vbox(a);

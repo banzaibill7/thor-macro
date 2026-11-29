@@ -20,7 +20,7 @@ public final class Sh {
     public static final int REQUEST_CODE = 7301;
     public static final String SHIZUKU_PKG = "moe.shizuku.privileged.api";
 
-    private static final ExecutorService EXEC = Executors.newCachedThreadPool();
+    private static final ExecutorService EXEC = Executors.newFixedThreadPool(3);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Method newProcess;
 

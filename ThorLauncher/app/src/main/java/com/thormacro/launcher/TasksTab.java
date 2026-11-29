@@ -101,7 +101,7 @@ final class TasksTab implements LauncherActivity.Tab {
         r.setPadding(p, p, p, p);
 
         ImageView iv = new ImageView(a);
-        iv.setImageDrawable(Apps.icon(a, t.pkg));
+        iv.setImageBitmap(Apps.iconBitmap(a, t.pkg));
         r.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 36)));
 
         LinearLayout info = Ui.vbox(a);

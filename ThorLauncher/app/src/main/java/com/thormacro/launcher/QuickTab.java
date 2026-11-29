@@ -1,52 +1,49 @@
 package com.thormacro.launcher;
 
-import android.content.ContentResolver;
-import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-import java.util.ArrayList;
-import java.util.List;
+import android.content.Intent;
 
-/** Aba AJUSTES: Wi-Fi, Bluetooth, rotacao, modo aviao, brilho, volume e atalhos. */
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Aba AJUSTES: Wi-Fi (com nome da rede), Bluetooth, rotacao, modo aviao, brilho e volume da tela de baixo. */
 final class QuickTab implements LauncherActivity.Tab {
-    private static final String DEFAULT_BRIGHT_KEY = "screen_brightness";
+    private static final String KEY_VOL_SPEAKER = "secondary_screen_volume_level";
+    private static final String KEY_VOL_HEADPHONES = "secondary_screen_volume_level_for_headphones";
+    private static final Pattern WIFI_STATUS_SSID = Pattern.compile("Wifi is connected to \"([^\"]+)\"");
 
     private final LauncherActivity a;
     private final ScrollView root;
-    private final TextView wifiB, btB, rotB, airB, brightKeyB;
+    private final TextView wifiB, btB, rotB, airB;
+    private final TextView brightLabel, volLabel;
     private final SeekBar bright, volume;
     private final AudioManager audio;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private int pendingBright = -1;
+    private String cachedSsid;
     private boolean updating;
-
-    private final Runnable applyBright = new Runnable() {
-        @Override
-        public void run() {
-            if (pendingBright < 0) return;
-            String key = brightKey();
-            if (DEFAULT_BRIGHT_KEY.equals(key)) {
-                a.putSystemInt(Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-            }
-            a.putSystemInt(key, pendingBright);
-            pendingBright = -1;
-        }
-    };
 
     QuickTab(LauncherActivity a) {
         this.a = a;
         audio = a.getSystemService(AudioManager.class);
         root = new ScrollView(a);
+        root.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout col = Ui.vbox(a);
         root.addView(col);
 
@@ -61,34 +58,53 @@ final class QuickTab implements LauncherActivity.Tab {
         col.addView(Ui.text(a, "Segure um botao para abrir a configuracao dele.", 7, Ui.C1),
                 Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 4, 4, 8));
 
-        col.addView(Ui.section(a, "BRILHO"), Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, 6, 3, 0));
-        bright = seek(255);
-        col.addView(bright, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 10, 0, 6));
-        bright.setOnSeekBarChangeListener(new SimpleSeek() {
+        // ---- Brilho da tela de baixo (0..100%) via IDisplayManager
+        brightLabel = Ui.section(a, "BRILHO (TELA DE BAIXO)");
+        col.addView(brightLabel, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, 6, 3, 0));
+        bright = seek(100);
+        col.addView(bright, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 10, 0, 8));
+        bright.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                brightLabel.setText("BRILHO (TELA DE BAIXO): " + p + "%");
                 if (!fromUser || updating) return;
-                pendingBright = p;
-                handler.removeCallbacks(applyBright);
-                handler.postDelayed(applyBright, 150);
+                DisplayBrightness.setPercent(a, a.myDisplayId(), p, true);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar s) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar s) {
+                if (updating) return;
+                int p = s.getProgress();
+                boolean ok = DisplayBrightness.setPercent(a, a.myDisplayId(), p, false);
+                if (!ok && !Sh.ready()) {
+                    Ui.toast(a, "Ative o Shizuku para controlar o brilho da tela de baixo");
+                }
             }
         });
-        brightKeyB = Ui.button(a, "", v -> chooseBrightKey());
-        brightKeyB.setTextSize(7);
-        col.addView(brightKeyB, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, 0, 3, 6));
 
-        col.addView(Ui.section(a, "VOLUME (MIDIA)"), Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, 6, 3, 0));
-        volume = seek(audio != null ? audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : 15);
+        // ---- Volume da tela de baixo (0..15) via secondary_screen_volume_level
+        volLabel = Ui.section(a, "VOLUME (TELA DE BAIXO)");
+        col.addView(volLabel, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, 6, 3, 0));
+        volume = seek(15);
         col.addView(volume, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 10, 0, 10));
-        volume.setOnSeekBarChangeListener(new SimpleSeek() {
+        volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                if (!fromUser || updating || audio == null) return;
-                try {
-                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0);
-                } catch (Throwable t) {
-                    Ui.toast(a, "Nao foi possivel mudar o volume (Nao Perturbe?)");
-                }
+                updateVolLabel(p, headphonesConnected());
+                if (!fromUser || updating) return;
+                setBottomVolume(p);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar s) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar s) {
             }
         });
 
@@ -119,7 +135,9 @@ final class QuickTab implements LauncherActivity.Tab {
     private TextView toggle(LinearLayout row, View.OnClickListener l, String settingsAction) {
         TextView b = Ui.button(a, "", l);
         b.setTextSize(8);
-        b.setPadding(Ui.dp(a, 6), Ui.dp(a, 16), Ui.dp(a, 6), Ui.dp(a, 16));
+        b.setMaxLines(2);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setPadding(Ui.dp(a, 6), Ui.dp(a, 14), Ui.dp(a, 6), Ui.dp(a, 14));
         b.setOnLongClickListener(v -> {
             a.openSettings(settingsAction);
             return true;
@@ -152,10 +170,6 @@ final class QuickTab implements LauncherActivity.Tab {
     public void onHide() {
     }
 
-    private String brightKey() {
-        return Prefs.getString(a, Prefs.BRIGHT_KEY, DEFAULT_BRIGHT_KEY);
-    }
-
     private boolean wifiOn() {
         try {
             WifiManager wm = a.getApplicationContext().getSystemService(WifiManager.class);
@@ -163,6 +177,113 @@ final class QuickTab implements LauncherActivity.Tab {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    private boolean wifiConnected() {
+        try {
+            ConnectivityManager cm = a.getSystemService(ConnectivityManager.class);
+            if (cm == null) return false;
+            Network n = cm.getActiveNetwork();
+            NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+            return nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private String localSsid() {
+        try {
+            WifiManager wm = a.getApplicationContext().getSystemService(WifiManager.class);
+            if (wm == null) return null;
+            WifiInfo info = wm.getConnectionInfo();
+            if (info == null) return null;
+            String s = info.getSSID();
+            if (s == null || s.isEmpty() || "<unknown ssid>".equals(s)) return null;
+            if (s.startsWith("\"") && s.endsWith("\"") && s.length() >= 2) {
+                s = s.substring(1, s.length() - 1);
+            }
+            return s.isEmpty() ? null : s;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private void updateWifiButton() {
+        boolean on = wifiOn();
+        wifiB.setSelected(on);
+        if (!on) {
+            cachedSsid = null;
+            wifiB.setText("WI-FI\nDESLIGADO");
+            return;
+        }
+        if (!wifiConnected()) {
+            cachedSsid = null;
+            wifiB.setText("WI-FI\nSEM REDE");
+            return;
+        }
+        String ssid = localSsid();
+        if (ssid != null) {
+            cachedSsid = ssid;
+            wifiB.setText("WI-FI\n" + ssid);
+            return;
+        }
+        wifiB.setText("WI-FI\n" + (cachedSsid != null ? cachedSsid : "CONECTADO"));
+        if (Sh.ready()) {
+            Sh.exec("cmd wifi status", r -> {
+                if (!r.ok()) return;
+                Matcher m = WIFI_STATUS_SSID.matcher(r.out);
+                if (m.find()) {
+                    cachedSsid = m.group(1);
+                    if (wifiOn() && wifiConnected()) {
+                        wifiB.setText("WI-FI\n" + cachedSsid);
+                    }
+                }
+            });
+        }
+    }
+
+    private boolean headphonesConnected() {
+        if (audio == null) return false;
+        try {
+            for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                int t = d.getType();
+                if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                        || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                        || t == AudioDeviceInfo.TYPE_USB_HEADSET
+                        || t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                        || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || t == AudioDeviceInfo.TYPE_BLE_HEADSET
+                        || t == AudioDeviceInfo.TYPE_BLE_SPEAKER) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private String volumeKey(boolean hp) {
+        return hp ? KEY_VOL_HEADPHONES : KEY_VOL_SPEAKER;
+    }
+
+    private int readBottomVolume(boolean hp) {
+        int v = Settings.System.getInt(a.getContentResolver(), volumeKey(hp), -1);
+        if (v < 0 && hp) {
+            v = Settings.System.getInt(a.getContentResolver(), KEY_VOL_SPEAKER, -1);
+        }
+        if (v < 0) v = 8;
+        return Math.max(0, Math.min(15, v));
+    }
+
+    private void setBottomVolume(int val) {
+        int clamped = Math.max(0, Math.min(15, val));
+        boolean hp = headphonesConnected();
+        String key = volumeKey(hp);
+        a.putSystemInt(key, clamped);
+    }
+
+    private void updateVolLabel(int val, boolean hp) {
+        volLabel.setText((hp ? "VOLUME (FONE): " : "VOLUME (TELA DE BAIXO): ") + val + "/15");
     }
 
     private boolean btOn() {
@@ -179,16 +300,19 @@ final class QuickTab implements LauncherActivity.Tab {
 
     void refresh() {
         updating = true;
-        setToggle(wifiB, "WI-FI", wifiOn());
+        updateWifiButton();
         setToggle(btB, "BLUETOOTH", btOn());
         setToggle(rotB, "GIRAR TELA", rotOn());
         setToggle(airB, "MODO AVIAO", airOn());
-        ContentResolver cr = a.getContentResolver();
-        int b = Settings.System.getInt(cr, brightKey(), 128);
-        bright.setMax(Math.max(255, b));
-        bright.setProgress(b);
-        if (audio != null) volume.setProgress(audio.getStreamVolume(AudioManager.STREAM_MUSIC));
-        brightKeyB.setText("CHAVE DO BRILHO: " + brightKey());
+
+        int bPct = DisplayBrightness.getPercent(a, a.myDisplayId());
+        bright.setProgress(bPct);
+        brightLabel.setText("BRILHO (TELA DE BAIXO): " + bPct + "%");
+
+        boolean hp = headphonesConnected();
+        int v = readBottomVolume(hp);
+        volume.setProgress(v);
+        updateVolLabel(v, hp);
         updating = false;
     }
 
@@ -222,38 +346,5 @@ final class QuickTab implements LauncherActivity.Tab {
 
     private void toggleRotation() {
         if (a.putSystemInt(Settings.System.ACCELEROMETER_ROTATION, rotOn() ? 0 : 1)) refreshLater();
-    }
-
-    /** Lista as chaves de brilho do sistema (o Thor pode ter uma separada para a tela de baixo). */
-    private void chooseBrightKey() {
-        if (!a.requireShizuku()) return;
-        Sh.exec("settings list system | grep -i bright", r -> {
-            List<String> keys = new ArrayList<>();
-            List<String> labels = new ArrayList<>();
-            for (String line : r.out.split("\n")) {
-                int eq = line.indexOf('=');
-                if (eq <= 0) continue;
-                keys.add(line.substring(0, eq).trim());
-                labels.add(line.trim());
-            }
-            if (keys.isEmpty()) {
-                Ui.toast(a, "Nenhuma chave de brilho encontrada");
-                return;
-            }
-            Ui.menu(a, "QUAL CHAVE O SLIDER CONTROLA?", labels.toArray(new String[0]), i -> {
-                Prefs.putString(a, Prefs.BRIGHT_KEY, keys.get(i));
-                refresh();
-            });
-        });
-    }
-
-    private abstract static class SimpleSeek implements SeekBar.OnSeekBarChangeListener {
-        @Override
-        public void onStartTrackingTouch(SeekBar s) {
-        }
-
-        @Override
-        public void onStopTrackingTouch(SeekBar s) {
-        }
     }
 }

@@ -154,6 +154,8 @@ public class LauncherActivity extends Activity {
         }
 
         if (Prefs.getBool(this, Prefs.OVERLAY, false) && !OverlayService.running) OverlayService.start(this);
+        Intent bi = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (bi != null) updateBattery(bi);
         updateStatus();
     }
 
@@ -231,8 +233,13 @@ public class LauncherActivity extends Activity {
             super.onBackPressed();
             return;
         }
-        if (current != TAB_APPS) selectTab(TAB_APPS);
-        // Na aba APPS o Voltar nao faz nada (e a tela inicial).
+        if (current != TAB_APPS) {
+            selectTab(TAB_APPS);
+            if (appsTab != null) appsTab.showEmulators();
+        } else if (appsTab != null && !appsTab.isEmulatorsMode()) {
+            appsTab.showEmulators();
+        }
+        // Na aba EMULADORES o Voltar nao faz nada (e a tela principal).
     }
 
     @Override
@@ -273,6 +280,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void onShizukuChanged() {
+        DisplayBrightness.reset();
         runOnUiThread(() -> {
             if (!created) return;
             updateStatus();
@@ -298,8 +306,6 @@ public class LauncherActivity extends Activity {
         }
         wifi.setText(connected ? "WIFI:OK" : on ? "WIFI:ON" : "WIFI:--");
         shizuku.setText(Sh.ready() ? "SZK:OK" : Sh.binderAlive() ? "SZK:??" : "SZK:--");
-        Intent bi = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        if (bi != null) updateBattery(bi);
     }
 
     private void updateBattery(Intent i) {
@@ -419,6 +425,11 @@ public class LauncherActivity extends Activity {
         s.add(getPackageName());
         s.add(Sh.SHIZUKU_PKG);
         s.add("com.android.systemui");
+        // Servicos da AYN (controlam volume da tela de baixo, mapeamento e dual-screen)
+        s.add("com.odin.gameassistant");
+        s.add("com.odin.dualscreen.assistant");
+        s.add("com.odin.mapping");
+        s.add("com.odin.settings");
         try {
             String ime = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
             if (ime != null && ime.contains("/")) s.add(ime.substring(0, ime.indexOf('/')));

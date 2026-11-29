@@ -18,18 +18,22 @@ public final class Prefs {
         return c.getApplicationContext().getSharedPreferences("thor", Context.MODE_PRIVATE);
     }
 
-    public static Set<String> favorites(Context c) {
-        return new HashSet<>(sp(c).getStringSet("favs", new HashSet<>()));
+    public static Set<String> emulators(Context c) {
+        return new HashSet<>(sp(c).getStringSet("emulators", new HashSet<>()));
     }
 
-    public static boolean isFavorite(Context c, String key) {
-        return favorites(c).contains(key);
+    public static boolean isEmulator(Context c, String key) {
+        return emulators(c).contains(key);
     }
 
-    public static void toggleFavorite(Context c, String key) {
-        Set<String> s = favorites(c);
+    public static void toggleEmulator(Context c, String key) {
+        Set<String> s = emulators(c);
         if (!s.remove(key)) s.add(key);
-        sp(c).edit().putStringSet("favs", s).apply();
+        sp(c).edit().putStringSet("emulators", s).apply();
+    }
+
+    public static void setEmulators(Context c, Set<String> keys) {
+        sp(c).edit().putStringSet("emulators", new HashSet<>(keys)).apply();
     }
 
     public static boolean getBool(Context c, String k, boolean def) {
