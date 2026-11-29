@@ -20,6 +20,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -153,6 +154,25 @@ public final class Ui {
         return t;
     }
 
+    public static final int ICON_CARTRIDGE = 0;
+    public static final int ICON_TASKS = 1;
+    public static final int ICON_GEAR = 2;
+
+    public static ImageView dockButton(Context c, int iconType, View.OnClickListener l) {
+        ImageView iv = new ImageView(c);
+        iv.setBackground(buttonBg(c));
+        iv.setImageDrawable(new PixelIconDrawable(iconType));
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int ph = dp(c, 12);
+        int pv = dp(c, 6);
+        iv.setPadding(ph, pv, ph, pv);
+        iv.setFocusable(false);
+        iv.setFocusableInTouchMode(false);
+        iv.setClickable(true);
+        if (l != null) iv.setOnClickListener(l);
+        return iv;
+    }
+
     public static void toast(Context c, CharSequence s) {
         try {
             Toast.makeText(c, s, Toast.LENGTH_SHORT).show();
@@ -277,6 +297,142 @@ public final class Ui {
         public void setColorFilter(ColorFilter cf) {
             fillPaint.setColorFilter(cf);
             strokePaint.setColorFilter(cf);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /** Icones pixel art 16x16 para o mini dock (invertem de cor automaticamente quando selecionados). */
+    private static final class PixelIconDrawable extends Drawable {
+        private static final String[][] PATTERNS = {
+                // 0: Fita / Cartucho de Game Boy
+                {
+                        "..##########....",
+                        "..###########...",
+                        "..############..",
+                        "..##........##..",
+                        "..############..",
+                        "..##........##..",
+                        "..##.######.##..",
+                        "..##.#....#.##..",
+                        "..##.#....#.##..",
+                        "..##.#....#.##..",
+                        "..##.######.##..",
+                        "..##........##..",
+                        "..##...##...##..",
+                        "..##........##..",
+                        "..############..",
+                        "................"
+                },
+                // 1: Dois quadrados sobrepostos (Task Manager)
+                {
+                        "................",
+                        ".....#########..",
+                        ".....#.......#..",
+                        ".....#.......#..",
+                        ".....#.......#..",
+                        "..#########..#..",
+                        "..#.......#..#..",
+                        "..#.......#..#..",
+                        "..#.......#..#..",
+                        "..#.......####..",
+                        "..#.......#.....",
+                        "..#.......#.....",
+                        "..#.......#.....",
+                        "..#########.....",
+                        "................",
+                        "................"
+                },
+                // 2: Engrenagem (Ajustes)
+                {
+                        "......####......",
+                        "......####......",
+                        "..##..####..##..",
+                        ".##############.",
+                        "..############..",
+                        "...####..####...",
+                        "######....######",
+                        "#####......#####",
+                        "#####......#####",
+                        "######....######",
+                        "...####..####...",
+                        "..############..",
+                        ".##############.",
+                        "..##..####..##..",
+                        "......####......",
+                        "......####......"
+                }
+        };
+
+        private final String[] grid;
+        private final Paint paint = new Paint();
+
+        PixelIconDrawable(int type) {
+            this.grid = PATTERNS[Math.max(0, Math.min(PATTERNS.length - 1, type))];
+            paint.setAntiAlias(false);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(C0);
+        }
+
+        @Override
+        public boolean isStateful() {
+            return true;
+        }
+
+        @Override
+        protected boolean onStateChange(int[] state) {
+            boolean inv = false;
+            for (int s : state) {
+                if (s == android.R.attr.state_selected
+                        || s == android.R.attr.state_pressed
+                        || s == android.R.attr.state_focused) {
+                    inv = true;
+                    break;
+                }
+            }
+            int want = inv ? C3 : C0;
+            if (paint.getColor() != want) {
+                paint.setColor(want);
+                invalidateSelf();
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            int size = Math.min(b.width(), b.height());
+            if (size <= 0) return;
+            float cell = size / 16f;
+            float ox = b.left + (b.width() - size) * 0.5f;
+            float oy = b.top + (b.height() - size) * 0.5f;
+            for (int y = 0; y < 16; y++) {
+                String row = grid[y];
+                for (int x = 0; x < 16; x++) {
+                    if (row.charAt(x) == '#') {
+                        canvas.drawRect(
+                                Math.round(ox + x * cell),
+                                Math.round(oy + y * cell),
+                                Math.round(ox + (x + 1) * cell),
+                                Math.round(oy + (y + 1) * cell),
+                                paint);
+                    }
+                }
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter cf) {
+            paint.setColorFilter(cf);
         }
 
         @Override

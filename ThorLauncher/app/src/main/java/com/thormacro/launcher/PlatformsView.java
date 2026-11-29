@@ -5,9 +5,14 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.LruCache;
+
+import java.text.Normalizer;
+import java.util.Locale;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -59,6 +64,9 @@ final class PlatformsView {
     private final TextView gamesTitle, gamesEmuInfo, scrapeBanner;
     private final RecyclerView gamesList;
     private final GameAdapter gameAdapter = new GameAdapter();
+    private final TextView letterBadge;
+    private final Handler badgeHandler = new Handler(Looper.getMainLooper());
+    private final Runnable hideBadge;
     private final ImageView coverView;
     private final TextView coverEmpty, metaView, descView;
     private final List<RomStore.Game> games = new ArrayList<>();
@@ -199,6 +207,7 @@ final class PlatformsView {
         LinearLayout split = Ui.hbox(a);
         split.setGravity(Gravity.TOP);
 
+        FrameLayout listWrap = new FrameLayout(a);
         gamesList = new RecyclerView(a);
         gamesList.setLayoutManager(new LinearLayoutManager(a));
         gamesList.setAdapter(gameAdapter);
@@ -206,7 +215,20 @@ final class PlatformsView {
         gamesList.setItemAnimator(null);
         gamesList.setHasFixedSize(true);
         gamesList.setItemViewCacheSize(20);
-        split.addView(gamesList, new LinearLayout.LayoutParams(0, Ui.MATCH, 1.1f));
+        listWrap.addView(gamesList, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+
+        letterBadge = Ui.text(a, "", 18, Ui.C3);
+        letterBadge.setBackground(Ui.box(a, Ui.C0, Ui.C3, 2));
+        letterBadge.setGravity(Gravity.CENTER);
+        int bp = Ui.dp(a, 14);
+        letterBadge.setPadding(bp, bp, bp, bp);
+        letterBadge.setVisibility(View.GONE);
+        letterBadge.setFocusable(false);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(Ui.dp(a, 64), Ui.dp(a, 64), Gravity.CENTER);
+        listWrap.addView(letterBadge, blp);
+        hideBadge = () -> letterBadge.setVisibility(View.GONE);
+
+        split.addView(listWrap, new LinearLayout.LayoutParams(0, Ui.MATCH, 1.1f));
 
         LinearLayout detail = Ui.vbox(a);
         detail.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
@@ -247,7 +269,7 @@ final class PlatformsView {
         // Rodape de legenda (nao selecionavel pelo D-pad)
         LinearLayout gFoot = Ui.hbox(a);
         gFoot.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        TextView gLegend = Ui.text(a, "A: Jogar  B: Voltar  Y: Opcoes  Sel.: Config", 7, Ui.C1);
+        TextView gLegend = Ui.text(a, "A: Jogar  B: Voltar  </>: Letra  Y: Opcoes  Sel.: Config", 7, Ui.C1);
         gLegend.setSingleLine(true);
         gLegend.setEllipsize(TextUtils.TruncateAt.END);
         gLegend.setClickable(true);
@@ -1120,6 +1142,15 @@ final class PlatformsView {
                     // Trava o cursor no primeiro e ultimo jogo para nao escapar da lista
                     if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && p >= games.size() - 1) return true;
                     if (keyCode == KeyEvent.KEYCODE_DPAD_UP && p <= 0) return true;
+                    // Esquerda / Direita pula de letra em letra
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        jumpByLetter(p, 1);
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        jumpByLetter(p, -1);
+                        return true;
+                    }
                 }
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                     if (ev.getAction() == KeyEvent.ACTION_UP) showGameMenu(games.get(p));
@@ -1133,5 +1164,68 @@ final class PlatformsView {
         public int getItemCount() {
             return games.size();
         }
+    }
+
+    private static char initialLetter(String title) {
+        if (title == null || title.isEmpty()) return '#';
+        String n = Normalizer.normalize(title, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .toUpperCase(Locale.ROOT).trim();
+        if (n.isEmpty()) return '#';
+        char ch = n.charAt(0);
+        return (ch >= 'A' && ch <= 'Z') ? ch : '#';
+    }
+
+    /** Pula para o primeiro jogo da proxima letra (delta=+1) ou letra anterior (delta=-1). */
+    private void jumpByLetter(int currentPos, int delta) {
+        if (games.size() <= 1) return;
+        List<Integer> starts = new ArrayList<>();
+        List<Character> letters = new ArrayList<>();
+        char last = 0;
+        for (int i = 0; i < games.size(); i++) {
+            char c = initialLetter(games.get(i).title);
+            if (starts.isEmpty() || c != last) {
+                starts.add(i);
+                letters.add(c);
+                last = c;
+            }
+        }
+        if (starts.size() <= 1) return;
+
+        char curLetter = initialLetter(games.get(currentPos).title);
+        int groupIdx = 0;
+        for (int i = 0; i < letters.size(); i++) {
+            if (letters.get(i) == curLetter) {
+                groupIdx = i;
+                break;
+            }
+        }
+        int nextGroup = (groupIdx + delta) % starts.size();
+        if (nextGroup < 0) nextGroup += starts.size();
+
+        final int targetIdx = starts.get(nextGroup);
+        final char targetChar = letters.get(nextGroup);
+
+        int old = selectedGameIdx;
+        selectedGameIdx = targetIdx;
+        RecyclerView.ViewHolder oldVh = old >= 0 ? gamesList.findViewHolderForAdapterPosition(old) : null;
+        if (oldVh != null) oldVh.itemView.setSelected(false);
+
+        LinearLayoutManager lm = (LinearLayoutManager) gamesList.getLayoutManager();
+        if (lm != null) lm.scrollToPositionWithOffset(targetIdx, 0);
+        showGameDetail(games.get(targetIdx));
+
+        letterBadge.setText(String.valueOf(targetChar));
+        letterBadge.setVisibility(View.VISIBLE);
+        badgeHandler.removeCallbacks(hideBadge);
+        badgeHandler.postDelayed(hideBadge, 700);
+
+        gamesList.post(() -> {
+            RecyclerView.ViewHolder vh = gamesList.findViewHolderForAdapterPosition(targetIdx);
+            if (vh != null) {
+                vh.itemView.setSelected(true);
+                vh.itemView.requestFocus();
+            }
+        });
     }
 }

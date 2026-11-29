@@ -19,12 +19,14 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -50,14 +52,14 @@ public class LauncherActivity extends Activity {
         void onHide();
     }
 
-    private static final String[] TAB_NAMES = {"APLICATIVOS", "ABERTOS", "AJUSTES"};
+    private static final int[] DOCK_ICONS = {Ui.ICON_CARTRIDGE, Ui.ICON_TASKS, Ui.ICON_GEAR};
 
     private Tab[] tabs;
     private AppsTab appsTab;
     private QuickTab quickTab;
     private NotifTab notifTab;
-    private LinearLayout tabRow;
-    private TextView[] tabButtons;
+    private LinearLayout dockWrap;
+    private ImageView[] tabButtons;
     private FrameLayout content;
     private int current = -1;
     private boolean notifOpen;
@@ -116,23 +118,6 @@ public class LauncherActivity extends Activity {
         clock = statusText(bar);
         root.addView(bar, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        // Abas principais (bloqueadas para D-pad: troca apenas por L1/R1 ou toque)
-        tabRow = Ui.hbox(this);
-        tabRow.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        tabButtons = new TextView[TAB_NAMES.length];
-        for (int i = 0; i < TAB_NAMES.length; i++) {
-            final int idx = i;
-            TextView t = Ui.button(this, TAB_NAMES[i], v -> selectTab(idx));
-            t.setTextSize(8);
-            t.setSingleLine(true);
-            t.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
-            t.setFocusable(false);
-            t.setFocusableInTouchMode(false);
-            tabRow.addView(t, Ui.margins(Ui.lpw(1), this, 2, 0, 2, 0));
-            tabButtons[i] = t;
-        }
-        root.addView(tabRow, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), this, 0, 6, 0, 0));
-
         content = new FrameLayout(this);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
         clp.topMargin = Ui.dp(this, 6);
@@ -143,6 +128,26 @@ public class LauncherActivity extends Activity {
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
         nlp.topMargin = Ui.dp(this, 6);
         root.addView(notifTab.view(), nlp);
+
+        // Mini Dock inferior (bloqueado para D-pad: troca apenas por L1/R1 ou toque)
+        dockWrap = Ui.hbox(this);
+        dockWrap.setGravity(Gravity.CENTER);
+        dockWrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        LinearLayout dockPill = Ui.hbox(this);
+        dockPill.setBackground(Ui.box(this, Ui.C3, Ui.C0, 2));
+        int dp4 = Ui.dp(this, 4);
+        dockPill.setPadding(dp4, dp4, dp4, dp4);
+        tabButtons = new ImageView[DOCK_ICONS.length];
+        for (int i = 0; i < DOCK_ICONS.length; i++) {
+            final int idx = i;
+            ImageView btn = Ui.dockButton(this, DOCK_ICONS[i], v -> selectTab(idx));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 38));
+            blp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+            dockPill.addView(btn, blp);
+            tabButtons[i] = btn;
+        }
+        dockWrap.addView(dockPill, Ui.lp(Ui.WRAP, Ui.WRAP));
+        root.addView(dockWrap, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), this, 0, 6, 0, 0));
 
         setContentView(root);
 
@@ -361,14 +366,14 @@ public class LauncherActivity extends Activity {
         notifOpen = open;
         if (open) {
             if (current >= 0) tabs[current].onHide();
-            tabRow.setVisibility(View.GONE);
+            dockWrap.setVisibility(View.GONE);
             content.setVisibility(View.GONE);
             notifTab.view().setVisibility(View.VISIBLE);
             notifTab.onShow();
         } else {
             notifTab.onHide();
             notifTab.view().setVisibility(View.GONE);
-            tabRow.setVisibility(View.VISIBLE);
+            dockWrap.setVisibility(View.VISIBLE);
             content.setVisibility(View.VISIBLE);
             if (current >= 0) tabs[current].onShow();
         }
