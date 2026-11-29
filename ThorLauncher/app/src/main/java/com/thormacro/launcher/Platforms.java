@@ -229,6 +229,9 @@ public final class Platforms {
                             nfc("yuzu", "Yuzu", "org.yuzu.yuzu_emu", "org.yuzu.yuzu_emu.activities.EmulationActivity"),
                             extraPath("kenjinx", "Kenji-NX", "org.kenjinx.android", "org.kenjinx.android.MainActivity", "org.kenjinx.android.LAUNCH_GAME", "bootPath"),
                             extraPath("benjisc", "Benji-SC", "org.benjisc.android", "org.kenjinx.android.MainActivity", "org.kenjinx.android.LAUNCH_GAME", "bootPath"),
+                            extraPath("peanuts", "Peanuts Native", "dev.nxnative.android.peanuts", "dev.nxnative.android.peanuts.Launch", "android.intent.action.VIEW", "game"),
+                            nfc("lemon", "Lemon", "dev.lemon.lemon_emulator", "dev.lemon.lemon_emu.activities.EmulationActivity"),
+                            nfc("lemon_lite", "Lemon Lite", "dev.lemon.lemon_emulator.lite", "dev.lemon.lemon_emu.activities.EmulationActivity"),
                             view("skyline", "Skyline", "skyline.emu", "emu.skyline.EmulationActivity")
                     }),
             new Spec("psx", "PlayStation 1", "PS1", 57, "Sony - PlayStation",
