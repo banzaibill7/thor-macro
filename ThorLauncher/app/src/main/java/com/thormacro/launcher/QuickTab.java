@@ -35,6 +35,7 @@ final class QuickTab implements LauncherActivity.Tab {
     private final TextView brightLabel, volLabel;
     private final SeekBar bright, volume;
     private final AudioManager audio;
+    private final SystemTab systemSection;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String cachedSsid;
     private boolean updating;
@@ -130,6 +131,13 @@ final class QuickTab implements LauncherActivity.Tab {
             b.setTextSize(8);
             row.addView(b, Ui.margins(Ui.lpw(1), a, 3));
         }
+
+        // Secoes de Sistema incorporadas no final de AJUSTES
+        systemSection = new SystemTab(a, col);
+    }
+
+    void scrollToSystem() {
+        root.post(() -> root.smoothScrollTo(0, systemSection.anchor().getTop()));
     }
 
     private TextView toggle(LinearLayout row, View.OnClickListener l, String settingsAction) {
@@ -313,6 +321,7 @@ final class QuickTab implements LauncherActivity.Tab {
         int v = readBottomVolume(hp);
         volume.setProgress(v);
         updateVolLabel(v, hp);
+        systemSection.refresh();
         updating = false;
     }
 

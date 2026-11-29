@@ -59,9 +59,9 @@ final class TasksTab implements LauncherActivity.Tab {
             status.setText(alive
                     ? "O Shizuku esta ativo, mas precisa autorizar o Thor Macro."
                     : "Shizuku desligado. Ative-o para ver e fechar os apps abertos.");
-            list.addView(Ui.button(a, alive ? "AUTORIZAR SHIZUKU" : "IR PARA SISTEMA", v -> {
+            list.addView(Ui.button(a, alive ? "AUTORIZAR SHIZUKU" : "IR PARA AJUSTES", v -> {
                 if (Sh.binderAlive()) Sh.requestPermission();
-                else a.selectTab(LauncherActivity.TAB_SYSTEM);
+                else a.openSystemSection();
             }), Ui.lp(Ui.MATCH, Ui.WRAP));
             return;
         }

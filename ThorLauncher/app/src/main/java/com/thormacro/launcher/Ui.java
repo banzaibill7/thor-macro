@@ -4,10 +4,16 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -21,7 +27,7 @@ import android.widget.Toast;
 
 import java.util.function.IntConsumer;
 
-/** Helpers de interface no estilo Game Boy (paleta DMG de 4 tons). */
+/** Helpers de interface no estilo Game Boy (paleta DMG de 4 tons e cantos pixelados). */
 public final class Ui {
     public static final int C0 = 0xFF0F380F; // mais escuro
     public static final int C1 = 0xFF306230;
@@ -50,17 +56,17 @@ public final class Ui {
                 c.getResources().getDisplayMetrics()));
     }
 
-    public static GradientDrawable box(Context c, int fill, int stroke, float strokeDp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
-        if (strokeDp > 0) g.setStroke(dp(c, strokeDp), stroke);
-        return g;
+    /** Caixa com cantos arredondados em degraus de pixel (serrilhado retro). */
+    public static Drawable box(Context c, int fill, int stroke, float strokeDp) {
+        int unit = Math.max(2, dp(c, 2));
+        int strokePx = strokeDp <= 0 ? 0 : Math.max(unit, Math.round(dp(c, strokeDp) / (float) unit) * unit);
+        return new PixelBoxDrawable(fill, stroke, strokePx, unit);
     }
 
     public static StateListDrawable buttonBg(Context c) {
         StateListDrawable s = new StateListDrawable();
         s.addState(new int[]{android.R.attr.state_pressed}, box(c, C0, C0, 2));
-        s.addState(new int[]{android.R.attr.state_focused}, box(c, C1, C0, 2));
+        s.addState(new int[]{android.R.attr.state_focused}, box(c, C1, C0, 4));
         s.addState(new int[]{android.R.attr.state_selected}, box(c, C0, C0, 2));
         s.addState(new int[]{}, box(c, C3, C0, 2));
         return s;
@@ -154,11 +160,136 @@ public final class Ui {
         }
     }
 
+    // ---------- Drawable pixelado com cantos em degrau ----------
+
+    private static final class PixelBoxDrawable extends Drawable {
+        private final Paint fillPaint = new Paint();
+        private final Paint strokePaint = new Paint();
+        private final int strokePx;
+        private final int unit;
+        private final Path outerPath = new Path();
+        private final Path innerPath = new Path();
+        private boolean hasInner;
+
+        PixelBoxDrawable(int fillColor, int strokeColor, int strokePx, int unit) {
+            this.strokePx = strokePx;
+            this.unit = unit;
+            fillPaint.setAntiAlias(false);
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(fillColor);
+            strokePaint.setAntiAlias(false);
+            strokePaint.setStyle(Paint.Style.FILL);
+            strokePaint.setColor(strokeColor);
+        }
+
+        @Override
+        protected void onBoundsChange(Rect b) {
+            super.onBoundsChange(b);
+            int w = b.width();
+            int h = b.height();
+            outerPath.reset();
+            innerPath.reset();
+            hasInner = false;
+            if (w <= 0 || h <= 0) return;
+
+            int u = Math.min(unit, Math.min(w, h) / 6);
+            if (u < 1) u = 1;
+            buildTwoStep(outerPath, b.left, b.top, b.right, b.bottom, u);
+
+            if (strokePx > 0) {
+                int s = Math.min(strokePx, Math.min(w, h) / 3);
+                int il = b.left + s;
+                int it = b.top + s;
+                int ir = b.right - s;
+                int ib = b.bottom - s;
+                if (ir > il && ib > it) {
+                    int iu = Math.min(u, Math.min(ir - il, ib - it) / 4);
+                    buildOneStep(innerPath, il, it, ir, ib, iu);
+                    hasInner = true;
+                }
+            }
+        }
+
+        /** Cantos arredondados em 2 degraus de pixel (..######.. / .#OOOOOO#. / #OOOOOOOO#). */
+        private static void buildTwoStep(Path p, int l, int t, int r, int b, int u) {
+            int u2 = u * 2;
+            p.moveTo(l + u2, t);
+            p.lineTo(r - u2, t);
+            p.lineTo(r - u2, t + u);
+            p.lineTo(r - u, t + u);
+            p.lineTo(r - u, t + u2);
+            p.lineTo(r, t + u2);
+            p.lineTo(r, b - u2);
+            p.lineTo(r - u, b - u2);
+            p.lineTo(r - u, b - u);
+            p.lineTo(r - u2, b - u);
+            p.lineTo(r - u2, b);
+            p.lineTo(l + u2, b);
+            p.lineTo(l + u2, b - u);
+            p.lineTo(l + u, b - u);
+            p.lineTo(l + u, b - u2);
+            p.lineTo(l, b - u2);
+            p.lineTo(l, t + u2);
+            p.lineTo(l + u, t + u2);
+            p.lineTo(l + u, t + u);
+            p.lineTo(l + u2, t + u);
+            p.close();
+        }
+
+        /** Contorno interno em 1 degrau de pixel para casar com a borda externa. */
+        private static void buildOneStep(Path p, int l, int t, int r, int b, int u) {
+            if (u <= 0) {
+                p.addRect(l, t, r, b, Path.Direction.CW);
+                return;
+            }
+            p.moveTo(l + u, t);
+            p.lineTo(r - u, t);
+            p.lineTo(r - u, t + u);
+            p.lineTo(r, t + u);
+            p.lineTo(r, b - u);
+            p.lineTo(r - u, b - u);
+            p.lineTo(r - u, b);
+            p.lineTo(l + u, b);
+            p.lineTo(l + u, b - u);
+            p.lineTo(l, b - u);
+            p.lineTo(l, t + u);
+            p.lineTo(l + u, t + u);
+            p.close();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            if (strokePx > 0) {
+                canvas.drawPath(outerPath, strokePaint);
+                if (hasInner) canvas.drawPath(innerPath, fillPaint);
+            } else {
+                canvas.drawPath(outerPath, fillPaint);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+            strokePaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter cf) {
+            fillPaint.setColorFilter(cf);
+            strokePaint.setColorFilter(cf);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
     // ---------- Dialogos ----------
 
     private static LinearLayout panel(Context c) {
         LinearLayout p = vbox(c);
-        p.setBackground(box(c, C2, C0, 3));
+        p.setBackground(box(c, C2, C0, 4));
         int pad = dp(c, 12);
         p.setPadding(pad, pad, pad, pad);
         return p;

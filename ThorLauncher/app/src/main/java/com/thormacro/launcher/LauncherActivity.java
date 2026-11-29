@@ -36,11 +36,11 @@ import java.util.Set;
 
 import rikka.shizuku.Shizuku;
 
-/** Launcher da tela de baixo, com abas: APPS, ABERTOS, AJUSTES, AVISOS, SISTEMA. */
+/** Launcher da tela de baixo, com abas: APPS, ABERTOS, AJUSTES (e notificacoes no botao X). */
 public class LauncherActivity extends Activity {
     public static final String EXTRA_TAB = "tab";
     public static final String EXTRA_HERE = "here";
-    public static final int TAB_APPS = 0, TAB_TASKS = 1, TAB_QUICK = 2, TAB_NOTIF = 3, TAB_SYSTEM = 4;
+    public static final int TAB_APPS = 0, TAB_TASKS = 1, TAB_QUICK = 2;
 
     public interface Tab {
         View view();
@@ -50,13 +50,17 @@ public class LauncherActivity extends Activity {
         void onHide();
     }
 
-    private static final String[] TAB_NAMES = {"APPS", "ABERTOS", "AJUSTES", "AVISOS", "SISTEMA"};
+    private static final String[] TAB_NAMES = {"APPS", "ABERTOS", "AJUSTES"};
 
     private Tab[] tabs;
     private AppsTab appsTab;
+    private QuickTab quickTab;
+    private NotifTab notifTab;
+    private LinearLayout tabRow;
     private TextView[] tabButtons;
     private FrameLayout content;
     private int current = -1;
+    private boolean notifOpen;
     private TextView clock, battery, wifi, shizuku;
     private boolean created;
     private boolean ltDown, rtDown;
@@ -100,7 +104,9 @@ public class LauncherActivity extends Activity {
         LinearLayout bar = Ui.hbox(this);
         bar.setBackground(Ui.box(this, Ui.C0, Ui.C0, 0));
         bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 7), Ui.dp(this, 8), Ui.dp(this, 7));
-        bar.addView(Ui.text(this, "THOR MACRO", 9, Ui.C3), Ui.lpw(1));
+        TextView brand = Ui.text(this, "THOR MACRO", 9, Ui.C3);
+        brand.setOnClickListener(v -> toggleNotif());
+        bar.addView(brand, Ui.lpw(1));
         shizuku = statusText(bar);
         wifi = statusText(bar);
         battery = statusText(bar);
@@ -108,15 +114,15 @@ public class LauncherActivity extends Activity {
         root.addView(bar, Ui.lp(Ui.MATCH, Ui.WRAP));
 
         // Abas principais (bloqueadas para D-pad: troca apenas por L1/R1 ou toque)
-        LinearLayout tabRow = Ui.hbox(this);
+        tabRow = Ui.hbox(this);
         tabRow.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         tabButtons = new TextView[TAB_NAMES.length];
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int idx = i;
             TextView t = Ui.button(this, TAB_NAMES[i], v -> selectTab(idx));
-            t.setTextSize(7);
+            t.setTextSize(8);
             t.setSingleLine(true);
-            t.setPadding(Ui.dp(this, 2), Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 10));
+            t.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
             t.setFocusable(false);
             t.setFocusableInTouchMode(false);
             tabRow.addView(t, Ui.margins(Ui.lpw(1), this, 2, 0, 2, 0));
@@ -128,10 +134,18 @@ public class LauncherActivity extends Activity {
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
         clp.topMargin = Ui.dp(this, 6);
         root.addView(content, clp);
+
+        notifTab = new NotifTab(this);
+        notifTab.view().setVisibility(View.GONE);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
+        nlp.topMargin = Ui.dp(this, 6);
+        root.addView(notifTab.view(), nlp);
+
         setContentView(root);
 
         appsTab = new AppsTab(this);
-        tabs = new Tab[]{appsTab, new TasksTab(this), new QuickTab(this), new NotifTab(this), new SystemTab(this)};
+        quickTab = new QuickTab(this);
+        tabs = new Tab[]{appsTab, new TasksTab(this), quickTab};
         for (Tab t : tabs) {
             t.view().setVisibility(View.GONE);
             content.addView(t.view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
@@ -199,6 +213,7 @@ public class LauncherActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (created && intent != null && intent.hasExtra(EXTRA_TAB)) {
+            if (notifOpen) setNotifOpen(false);
             selectTab(intent.getIntExtra(EXTRA_TAB, TAB_APPS));
         }
     }
@@ -209,13 +224,16 @@ public class LauncherActivity extends Activity {
         if (!created) return;
         DisplayUtil.remember(this, myDisplayId());
         updateStatus();
-        if (current >= 0) tabs[current].onShow();
+        if (notifOpen) notifTab.onShow();
+        else if (current >= 0) tabs[current].onShow();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        if (created && current >= 0) tabs[current].onHide();
+        if (!created) return;
+        if (notifOpen) notifTab.onHide();
+        else if (current >= 0) tabs[current].onHide();
     }
 
     @Override
@@ -242,6 +260,10 @@ public class LauncherActivity extends Activity {
             super.onBackPressed();
             return;
         }
+        if (notifOpen) {
+            setNotifOpen(false);
+            return;
+        }
         if (current != TAB_APPS) {
             selectTab(TAB_APPS);
             if (appsTab != null) appsTab.showEmulators();
@@ -255,6 +277,13 @@ public class LauncherActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (created && e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
             int k = e.getKeyCode();
+            if (k == KeyEvent.KEYCODE_BUTTON_X) {
+                toggleNotif();
+                return true;
+            }
+            if (notifOpen) {
+                return super.dispatchKeyEvent(e);
+            }
             if (k == KeyEvent.KEYCODE_BUTTON_L1) {
                 selectTab(current - 1);
                 return true;
@@ -290,7 +319,7 @@ public class LauncherActivity extends Activity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent ev) {
-        if (created && current == TAB_APPS && appsTab != null
+        if (created && !notifOpen && current == TAB_APPS && appsTab != null
                 && (ev.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
                 && ev.getAction() == MotionEvent.ACTION_MOVE) {
             float lt = Math.max(ev.getAxisValue(MotionEvent.AXIS_LTRIGGER), ev.getAxisValue(MotionEvent.AXIS_BRAKE));
@@ -320,8 +349,37 @@ public class LauncherActivity extends Activity {
 
     // ------------------------------------------------------------------ abas e status
 
+    public void toggleNotif() {
+        setNotifOpen(!notifOpen);
+    }
+
+    public void setNotifOpen(boolean open) {
+        if (!created || notifOpen == open) return;
+        notifOpen = open;
+        if (open) {
+            if (current >= 0) tabs[current].onHide();
+            tabRow.setVisibility(View.GONE);
+            content.setVisibility(View.GONE);
+            notifTab.view().setVisibility(View.VISIBLE);
+            notifTab.onShow();
+        } else {
+            notifTab.onHide();
+            notifTab.view().setVisibility(View.GONE);
+            tabRow.setVisibility(View.VISIBLE);
+            content.setVisibility(View.VISIBLE);
+            if (current >= 0) tabs[current].onShow();
+        }
+    }
+
+    public void openSystemSection() {
+        if (notifOpen) setNotifOpen(false);
+        selectTab(TAB_QUICK);
+        if (quickTab != null) quickTab.scrollToSystem();
+    }
+
     public void selectTab(int idx) {
         if (tabs == null) return;
+        if (notifOpen) setNotifOpen(false);
         if (idx < 0) idx = tabs.length - 1;
         if (idx >= tabs.length) idx = 0;
         if (idx == current) {
@@ -344,7 +402,8 @@ public class LauncherActivity extends Activity {
         runOnUiThread(() -> {
             if (!created) return;
             updateStatus();
-            if (current >= 0) tabs[current].onShow();
+            if (notifOpen) notifTab.onShow();
+            else if (current >= 0) tabs[current].onShow();
         });
     }
 
@@ -386,7 +445,7 @@ public class LauncherActivity extends Activity {
 
     public boolean requireShizuku() {
         if (Sh.ready()) return true;
-        Ui.toast(this, "Ative e autorize o Shizuku (aba SISTEMA)");
+        Ui.toast(this, "Ative e autorize o Shizuku (aba AJUSTES)");
         return false;
     }
 

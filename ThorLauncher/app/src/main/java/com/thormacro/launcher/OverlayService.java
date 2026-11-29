@@ -34,7 +34,7 @@ public class OverlayService extends Service {
 
     public static void start(Context c) {
         if (!Settings.canDrawOverlays(c)) {
-            Ui.toast(c, "Falta permissao de sobrepor apps (SISTEMA > CONFIGURAR PERMISSOES)");
+            Ui.toast(c, "Falta permissao de sobrepor apps (AJUSTES > CONFIGURAR PERMISSOES)");
             return;
         }
         c.startForegroundService(new Intent(c, OverlayService.class));

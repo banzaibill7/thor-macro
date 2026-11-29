@@ -9,23 +9,21 @@ import android.net.Uri;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Aba SISTEMA: Shizuku, permissoes, barra flutuante, launcher padrao e energia. */
-final class SystemTab implements LauncherActivity.Tab {
+/** Secoes de sistema (Shizuku, Launcher, Energia, Sobre) incorporadas no final da aba AJUSTES. */
+final class SystemTab {
     private final LauncherActivity a;
-    private final ScrollView root;
+    private final View anchor;
     private final TextView szStatus, overlayB, automoveB, about;
 
-    SystemTab(LauncherActivity a) {
+    SystemTab(LauncherActivity a, LinearLayout col) {
         this.a = a;
-        root = new ScrollView(a);
-        LinearLayout col = Ui.vbox(a);
-        root.addView(col);
 
         // ---- Shizuku
-        col.addView(Ui.section(a, "SHIZUKU"), full(0));
+        TextView shizukuHeader = Ui.section(a, "SHIZUKU");
+        anchor = shizukuHeader;
+        col.addView(shizukuHeader, full(12));
         szStatus = Ui.text(a, "", 8, Ui.C0);
         col.addView(szStatus, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 10, 4, 6));
         LinearLayout r1 = Ui.hbox(a);
@@ -68,22 +66,12 @@ final class SystemTab implements LauncherActivity.Tab {
         col.addView(about, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 10, 4, 20));
     }
 
+    View anchor() {
+        return anchor;
+    }
+
     private LinearLayout.LayoutParams full(int topDp) {
         return Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, topDp, 3, 3);
-    }
-
-    @Override
-    public View view() {
-        return root;
-    }
-
-    @Override
-    public void onShow() {
-        refresh();
-    }
-
-    @Override
-    public void onHide() {
     }
 
     void refresh() {
@@ -107,7 +95,7 @@ final class SystemTab implements LauncherActivity.Tab {
         } catch (Throwable ignored) {
         }
         about.setText("Thor Macro Launcher v" + ver + "\nTela deste launcher: display " + a.myDisplayId()
-                + "\nL1/R1: abas | LT/RT: sub-abas | Select: editar | X/Y: menu do app.");
+                + "\nL1/R1: abas | LT/RT: sub-abas | X: avisos | Sel.: editar | Y: menu.");
     }
 
     private void power(String question, String cmd) {
@@ -141,11 +129,11 @@ final class SystemTab implements LauncherActivity.Tab {
         String p = a.getPackageName();
         String listener = new ComponentName(a, NotifListener.class).flattenToString();
         String s = "echo '> Configuracoes seguras (botao de depuracao sem fio)'; pm grant " + p + " android.permission.WRITE_SECURE_SETTINGS 2>&1\n"
-                + "echo '> Modificar configuracoes (brilho/rotacao)'; appops set " + p + " WRITE_SETTINGS allow 2>&1\n"
+                + "echo '> Modificar configuracoes (brilho/rotacao/volume)'; appops set " + p + " WRITE_SETTINGS allow 2>&1\n"
                 + "echo '> Sobrepor apps (barra flutuante)'; appops set " + p + " SYSTEM_ALERT_WINDOW allow 2>&1\n"
                 + "echo '> Mostrar notificacoes'; pm grant " + p + " android.permission.POST_NOTIFICATIONS 2>&1\n"
                 + "echo '> Nome da rede Wi-Fi'; pm grant " + p + " android.permission.ACCESS_FINE_LOCATION 2>&1\n"
-                + "echo '> Ler notificacoes (aba AVISOS)'; cmd notification allow_listener " + Sh.q(listener) + " 2>&1\n"
+                + "echo '> Ler notificacoes (botao X)'; cmd notification allow_listener " + Sh.q(listener) + " 2>&1\n"
                 + "echo '> Sem restricao de bateria'; cmd deviceidle whitelist +" + p + " 2>&1\n"
                 + "echo '> Shizuku: permite iniciar no boot'; pm grant " + Sh.SHIZUKU_PKG + " android.permission.WRITE_SECURE_SETTINGS 2>&1\n"
                 + "echo; echo 'Pronto.'";

@@ -540,7 +540,7 @@ final class AppsTab implements LauncherActivity.Tab {
                 return true;
             });
             h.itemView.setOnKeyListener((v, keyCode, ev) -> {
-                if (keyCode == KeyEvent.KEYCODE_BUTTON_X || keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                     if (ev.getAction() == KeyEvent.ACTION_UP) {
                         int p = h.getBindingAdapterPosition();
                         if (p != RecyclerView.NO_POSITION) showMenu(carouselItems.get(p));
@@ -616,7 +616,7 @@ final class AppsTab implements LauncherActivity.Tab {
                 return true;
             });
             h.itemView.setOnKeyListener((v, keyCode, ev) -> {
-                if (keyCode == KeyEvent.KEYCODE_BUTTON_X || keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                     if (ev.getAction() == KeyEvent.ACTION_UP) {
                         int p = h.getBindingAdapterPosition();
                         if (p != RecyclerView.NO_POSITION) showMenu(all.get(p));
