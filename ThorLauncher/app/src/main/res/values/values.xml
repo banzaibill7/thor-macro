@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Thor Macro</string>
+    <color name="gb0">#0F380F</color>
+    <color name="gb1">#306230</color>
+    <color name="gb2">#8BAC0F</color>
+    <color name="gb3">#9BBC0F</color>
+
+    <style name="Thor" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/gb2</item>
+        <item name="android:statusBarColor">@color/gb0</item>
+        <item name="android:navigationBarColor">@color/gb0</item>
+        <item name="android:colorPrimary">@color/gb0</item>
+        <item name="android:colorAccent">@color/gb0</item>
+        <item name="android:colorControlActivated">@color/gb0</item>
+    </style>
+
+    <style name="Thor.Black">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

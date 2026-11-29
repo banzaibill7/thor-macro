@@ -1,0 +1,170 @@
+package com.thormacro.launcher;
+
+import android.text.TextUtils;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Aba ABERTOS: gerenciador de tarefas (fechar, ir, trazer para a tela de baixo). */
+final class TasksTab implements LauncherActivity.Tab {
+    private final LauncherActivity a;
+    private final LinearLayout root;
+    private final LinearLayout list;
+    private final TextView status;
+    private List<Tasks.T> lastTasks = new ArrayList<>();
+    private boolean busy;
+
+    TasksTab(LauncherActivity a) {
+        this.a = a;
+        root = Ui.vbox(a);
+        LinearLayout head = Ui.hbox(a);
+        head.addView(Ui.button(a, "ATUALIZAR", v -> refresh()), Ui.margins(Ui.lpw(1), a, 0, 0, 4, 0));
+        head.addView(Ui.button(a, "FECHAR TODOS", v -> closeAll()), Ui.margins(Ui.lpw(1), a, 4, 0, 0, 0));
+        root.addView(head, Ui.lp(Ui.MATCH, Ui.WRAP));
+
+        status = Ui.text(a, "", 8, Ui.C0);
+        root.addView(status, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 10, 2, 4));
+
+        ScrollView sv = new ScrollView(a);
+        list = Ui.vbox(a);
+        sv.addView(list);
+        root.addView(sv, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
+    }
+
+    @Override
+    public View view() {
+        return root;
+    }
+
+    @Override
+    public void onShow() {
+        refresh();
+    }
+
+    @Override
+    public void onHide() {
+    }
+
+    void refresh() {
+        if (!Sh.ready()) {
+            list.removeAllViews();
+            boolean alive = Sh.binderAlive();
+            status.setText(alive
+                    ? "O Shizuku esta ativo, mas precisa autorizar o Thor Macro."
+                    : "Shizuku desligado. Ative-o para ver e fechar os apps abertos.");
+            list.addView(Ui.button(a, alive ? "AUTORIZAR SHIZUKU" : "IR PARA SISTEMA", v -> {
+                if (Sh.binderAlive()) Sh.requestPermission();
+                else a.selectTab(LauncherActivity.TAB_SYSTEM);
+            }), Ui.lp(Ui.MATCH, Ui.WRAP));
+            return;
+        }
+        if (busy) return;
+        busy = true;
+        status.setText("Carregando...");
+        final int bottom = a.myDisplayId();
+        final Set<String> keep = a.keepPackages();
+        Sh.bg(() -> {
+            List<Tasks.T> out = new ArrayList<>();
+            Set<Integer> seen = new HashSet<>();
+            for (Tasks.T t : Tasks.query()) {
+                if (t.pkg == null || keep.contains(t.pkg) || !seen.add(t.taskId)) continue;
+                if (t.type != null && !"standard".equals(t.type) && !"undefined".equals(t.type)) continue;
+                out.add(t);
+            }
+            Sh.main(() -> {
+                busy = false;
+                render(out, bottom);
+            });
+        });
+    }
+
+    private void render(List<Tasks.T> ts, int bottom) {
+        list.removeAllViews();
+        lastTasks = ts;
+        status.setText(ts.isEmpty() ? "Nenhum app aberto." : ts.size() + " app(s) aberto(s)");
+        for (Tasks.T t : ts) {
+            list.addView(row(t, bottom), Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 6));
+        }
+    }
+
+    private View row(Tasks.T t, int bottom) {
+        LinearLayout r = Ui.hbox(a);
+        r.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
+        int p = Ui.dp(a, 6);
+        r.setPadding(p, p, p, p);
+
+        ImageView iv = new ImageView(a);
+        iv.setImageDrawable(Apps.icon(a, t.pkg));
+        r.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 36)));
+
+        LinearLayout info = Ui.vbox(a);
+        TextView name = Ui.text(a, Apps.label(a, t.pkg), 9, Ui.C0);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(name);
+        String where = t.displayId == bottom ? "TELA DE BAIXO"
+                : t.displayId == 0 ? "TELA DE CIMA (INVISIVEL)"
+                : "TELA " + t.displayId;
+        info.addView(Ui.text(a, where, 7, Ui.C1), Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 0, 5, 0, 0));
+        r.addView(info, Ui.margins(Ui.lpw(1), a, 8, 0, 6, 0));
+
+        r.addView(small("IR", v -> go(t, bottom)));
+        if (t.displayId != bottom) r.addView(small("MOVER", v -> moveHere(t, bottom)));
+        r.addView(small("X", v -> close(t)));
+        return r;
+    }
+
+    private TextView small(String label, View.OnClickListener l) {
+        TextView b = Ui.button(a, label, l);
+        b.setTextSize(8);
+        b.setPadding(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10));
+        b.setLayoutParams(Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 4, 0, 0, 0));
+        return b;
+    }
+
+    private void go(Tasks.T t, int bottom) {
+        Sh.bg(() -> {
+            if (t.displayId != bottom && bottom > 0) {
+                Sh.execSync("am display move-stack " + t.rootId + " " + bottom);
+            }
+            Sh.main(() -> a.bringTask(t.taskId, t.pkg));
+        });
+    }
+
+    private void moveHere(Tasks.T t, int bottom) {
+        Sh.exec("am display move-stack " + t.rootId + " " + bottom, r -> {
+            if (!r.ok() || r.all().contains("Exception")) Ui.toast(a, "Falhou: " + r.all());
+            Sh.later(this::refresh, 400);
+        });
+    }
+
+    private void close(Tasks.T t) {
+        Sh.exec("am stack remove " + t.rootId + " >/dev/null 2>&1; am force-stop " + Sh.q(t.pkg), r -> {
+            Ui.toast(a, "Fechado: " + Apps.label(a, t.pkg));
+            Sh.later(this::refresh, 400);
+        });
+    }
+
+    private void closeAll() {
+        if (!a.requireShizuku()) return;
+        Ui.confirm(a, "Fechar todos os apps abertos?", () -> {
+            StringBuilder sb = new StringBuilder();
+            for (Tasks.T t : lastTasks) {
+                sb.append("am stack remove ").append(t.rootId).append(" >/dev/null 2>&1; ");
+                sb.append("am force-stop ").append(Sh.q(t.pkg)).append("; ");
+            }
+            sb.append("am kill-all");
+            Sh.exec(sb.toString(), r -> {
+                Ui.toast(a, "Apps fechados");
+                Sh.later(this::refresh, 500);
+            });
+        });
+    }
+}

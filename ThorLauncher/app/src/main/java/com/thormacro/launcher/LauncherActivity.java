@@ -1,0 +1,450 @@
+package com.thormacro.launcher;
+
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.BatteryManager;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Display;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
+import rikka.shizuku.Shizuku;
+
+/** Launcher da tela de baixo, com abas: APPS, ABERTOS, AJUSTES, AVISOS, SISTEMA. */
+public class LauncherActivity extends Activity {
+    public static final String EXTRA_TAB = "tab";
+    public static final String EXTRA_HERE = "here";
+    public static final int TAB_APPS = 0, TAB_TASKS = 1, TAB_QUICK = 2, TAB_NOTIF = 3, TAB_SYSTEM = 4;
+
+    public interface Tab {
+        View view();
+
+        void onShow();
+
+        void onHide();
+    }
+
+    private static final String[] TAB_NAMES = {"APPS", "ABERTOS", "AJUSTES", "AVISOS", "SISTEMA"};
+
+    private Tab[] tabs;
+    private AppsTab appsTab;
+    private TextView[] tabButtons;
+    private FrameLayout content;
+    private int current = -1;
+    private TextView clock, battery, wifi, shizuku;
+    private boolean created;
+
+    private final Shizuku.OnBinderReceivedListener binderListener = this::onShizukuChanged;
+    private final Shizuku.OnBinderDeadListener deadListener = this::onShizukuChanged;
+    private final Shizuku.OnRequestPermissionResultListener permListener =
+            (requestCode, grantResult) -> onShizukuChanged();
+
+    private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_BATTERY_CHANGED.equals(i.getAction())) updateBattery(i);
+            else updateStatus();
+        }
+    };
+
+    private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (appsTab != null) appsTab.reload();
+        }
+    };
+
+    // ------------------------------------------------------------------ ciclo de vida
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (redirectToBottom()) return;
+        created = true;
+        Ui.init(this);
+
+        LinearLayout root = Ui.vbox(this);
+        root.setBackgroundColor(Ui.C2);
+        int pad = Ui.dp(this, 6);
+        root.setPadding(pad, pad, pad, pad);
+
+        // Barra de status
+        LinearLayout bar = Ui.hbox(this);
+        bar.setBackground(Ui.box(this, Ui.C0, Ui.C0, 0));
+        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 7), Ui.dp(this, 8), Ui.dp(this, 7));
+        bar.addView(Ui.text(this, "THOR MACRO", 9, Ui.C3), Ui.lpw(1));
+        shizuku = statusText(bar);
+        wifi = statusText(bar);
+        battery = statusText(bar);
+        clock = statusText(bar);
+        root.addView(bar, Ui.lp(Ui.MATCH, Ui.WRAP));
+
+        // Abas
+        LinearLayout tabRow = Ui.hbox(this);
+        tabButtons = new TextView[TAB_NAMES.length];
+        for (int i = 0; i < TAB_NAMES.length; i++) {
+            final int idx = i;
+            TextView t = Ui.button(this, TAB_NAMES[i], v -> selectTab(idx));
+            t.setTextSize(7);
+            t.setSingleLine(true);
+            t.setPadding(Ui.dp(this, 2), Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 10));
+            tabRow.addView(t, Ui.margins(Ui.lpw(1), this, 2, 0, 2, 0));
+            tabButtons[i] = t;
+        }
+        root.addView(tabRow, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), this, 0, 6, 0, 0));
+
+        content = new FrameLayout(this);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
+        clp.topMargin = Ui.dp(this, 6);
+        root.addView(content, clp);
+        setContentView(root);
+
+        appsTab = new AppsTab(this);
+        tabs = new Tab[]{appsTab, new TasksTab(this), new QuickTab(this), new NotifTab(this), new SystemTab(this)};
+        for (Tab t : tabs) {
+            t.view().setVisibility(View.GONE);
+            content.addView(t.view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        }
+        selectTab(getIntent() != null ? getIntent().getIntExtra(EXTRA_TAB, TAB_APPS) : TAB_APPS);
+
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_TIME_TICK);
+        f.addAction(Intent.ACTION_TIME_CHANGED);
+        f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        f.addAction(Intent.ACTION_BATTERY_CHANGED);
+        f.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        f.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
+        registerReceiver(statusReceiver, f);
+
+        IntentFilter pf = new IntentFilter();
+        pf.addAction(Intent.ACTION_PACKAGE_ADDED);
+        pf.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        pf.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        pf.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        pf.addDataScheme("package");
+        registerReceiver(packageReceiver, pf);
+
+        try {
+            Shizuku.addBinderReceivedListenerSticky(binderListener);
+            Shizuku.addBinderDeadListener(deadListener);
+            Shizuku.addRequestPermissionResultListener(permListener);
+        } catch (Throwable ignored) {
+        }
+
+        if (Prefs.getBool(this, Prefs.OVERLAY, false) && !OverlayService.running) OverlayService.start(this);
+        updateStatus();
+    }
+
+    private TextView statusText(LinearLayout bar) {
+        TextView t = Ui.text(this, "", 8, Ui.C3);
+        bar.addView(t, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), this, 10, 0, 0, 0));
+        return t;
+    }
+
+    /** Se abriu na tela de cima (invisivel), reabre na tela de baixo. */
+    private boolean redirectToBottom() {
+        Display d = getDisplay();
+        if (d == null || d.getDisplayId() != Display.DEFAULT_DISPLAY) return false;
+        Intent in = getIntent();
+        if (in != null && in.getBooleanExtra(EXTRA_HERE, false)) return false;
+        int bottom = DisplayUtil.bottomDisplayId(this);
+        if (bottom < 0) return false;
+        Intent i = new Intent(this, LauncherActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+        if (in != null) i.putExtra(EXTRA_TAB, in.getIntExtra(EXTRA_TAB, TAB_APPS));
+        try {
+            startActivity(i, DisplayUtil.optionsFor(bottom));
+        } catch (Throwable t) {
+            return false;
+        }
+        finishAndRemoveTask();
+        return true;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (created && intent != null && intent.hasExtra(EXTRA_TAB)) {
+            selectTab(intent.getIntExtra(EXTRA_TAB, TAB_APPS));
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!created) return;
+        DisplayUtil.remember(this, myDisplayId());
+        updateStatus();
+        if (current >= 0) tabs[current].onShow();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (created && current >= 0) tabs[current].onHide();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (created) {
+            try {
+                unregisterReceiver(statusReceiver);
+                unregisterReceiver(packageReceiver);
+            } catch (Throwable ignored) {
+            }
+            try {
+                Shizuku.removeBinderReceivedListener(binderListener);
+                Shizuku.removeBinderDeadListener(deadListener);
+                Shizuku.removeRequestPermissionResultListener(permListener);
+            } catch (Throwable ignored) {
+            }
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (!created) {
+            super.onBackPressed();
+            return;
+        }
+        if (current != TAB_APPS) selectTab(TAB_APPS);
+        // Na aba APPS o Voltar nao faz nada (e a tela inicial).
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (created && e.getAction() == KeyEvent.ACTION_DOWN) {
+            int k = e.getKeyCode();
+            if (k == KeyEvent.KEYCODE_BUTTON_L1) {
+                selectTab(current - 1);
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_BUTTON_R1) {
+                selectTab(current + 1);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    // ------------------------------------------------------------------ abas e status
+
+    public void selectTab(int idx) {
+        if (tabs == null) return;
+        if (idx < 0) idx = tabs.length - 1;
+        if (idx >= tabs.length) idx = 0;
+        if (idx == current) {
+            tabs[idx].onShow();
+            return;
+        }
+        if (current >= 0) {
+            tabs[current].onHide();
+            tabs[current].view().setVisibility(View.GONE);
+            tabButtons[current].setSelected(false);
+        }
+        current = idx;
+        tabButtons[idx].setSelected(true);
+        tabs[idx].view().setVisibility(View.VISIBLE);
+        tabs[idx].onShow();
+    }
+
+    private void onShizukuChanged() {
+        runOnUiThread(() -> {
+            if (!created) return;
+            updateStatus();
+            if (current >= 0) tabs[current].onShow();
+        });
+    }
+
+    public void updateStatus() {
+        if (!created) return;
+        clock.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()));
+        boolean on = false;
+        boolean connected = false;
+        try {
+            WifiManager wm = getApplicationContext().getSystemService(WifiManager.class);
+            on = wm != null && wm.isWifiEnabled();
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm != null) {
+                Network n = cm.getActiveNetwork();
+                NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+                connected = nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+            }
+        } catch (Throwable ignored) {
+        }
+        wifi.setText(connected ? "WIFI:OK" : on ? "WIFI:ON" : "WIFI:--");
+        shizuku.setText(Sh.ready() ? "SZK:OK" : Sh.binderAlive() ? "SZK:??" : "SZK:--");
+        Intent bi = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (bi != null) updateBattery(bi);
+    }
+
+    private void updateBattery(Intent i) {
+        if (!created) return;
+        int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        int plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+        int pct = scale > 0 ? level * 100 / scale : level;
+        battery.setText((plugged != 0 ? "+" : "") + pct + "%");
+    }
+
+    // ------------------------------------------------------------------ acoes compartilhadas
+
+    public int myDisplayId() {
+        Display d = getDisplay();
+        return d == null ? Display.DEFAULT_DISPLAY : d.getDisplayId();
+    }
+
+    public boolean requireShizuku() {
+        if (Sh.ready()) return true;
+        Ui.toast(this, "Ative e autorize o Shizuku (aba SISTEMA)");
+        return false;
+    }
+
+    public void startOn(Intent i, int display) {
+        try {
+            startActivity(i, DisplayUtil.optionsFor(display));
+        } catch (Throwable t) {
+            Ui.toast(this, "Nao foi possivel abrir: " + t.getMessage());
+        }
+    }
+
+    /** Abre uma tela do sistema (Configuracoes etc.) em uma tarefa nova nesta tela. */
+    public void openNewTask(Intent i) {
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+        startOn(i, myDisplayId());
+    }
+
+    public void openSettings(String action) {
+        openNewTask(new Intent(action));
+    }
+
+    public void openAppInfo(String pkg) {
+        openNewTask(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)));
+    }
+
+    public void launchApp(ComponentName cn) {
+        Intent i = new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setComponent(cn)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        launchWithMove(i, cn.getPackageName());
+    }
+
+    public void launchPackage(String pkg) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) {
+            Ui.toast(this, "Este app nao pode ser aberto");
+            return;
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        launchWithMove(i, pkg);
+    }
+
+    /** Se o app ja estiver aberto na tela de cima, traz ele para baixo antes de abrir. */
+    private void launchWithMove(Intent i, String pkg) {
+        final int my = myDisplayId();
+        if (my != Display.DEFAULT_DISPLAY && Sh.ready() && Prefs.getBool(this, Prefs.AUTOMOVE, true)) {
+            Sh.bg(() -> {
+                for (Tasks.T t : Tasks.query()) {
+                    if (pkg.equals(t.pkg) && t.displayId >= 0 && t.displayId != my) {
+                        Sh.execSync("am display move-stack " + t.rootId + " " + my);
+                    }
+                }
+                Sh.main(() -> startOn(i, my));
+            });
+        } else {
+            startOn(i, my);
+        }
+    }
+
+    public void bringTask(int taskId, String pkg) {
+        try {
+            ActivityManager am = getSystemService(ActivityManager.class);
+            am.moveTaskToFront(taskId, 0, DisplayUtil.optionsFor(myDisplayId()));
+        } catch (Throwable t) {
+            launchPackage(pkg);
+        }
+    }
+
+    public void forceStop(String pkg) {
+        if (Sh.ready()) {
+            Sh.exec("am force-stop " + Sh.q(pkg), r -> Ui.toast(this, "Fechado: " + Apps.label(this, pkg)));
+        } else {
+            try {
+                getSystemService(ActivityManager.class).killBackgroundProcesses(pkg);
+            } catch (Throwable ignored) {
+            }
+            Ui.toast(this, "Sem Shizuku: so os processos em segundo plano foram encerrados");
+        }
+    }
+
+    public void uninstall(String pkg) {
+        String label = Apps.label(this, pkg);
+        if (Sh.ready()) {
+            Ui.confirm(this, "Desinstalar " + label + "?", () ->
+                    Sh.exec("pm uninstall " + Sh.q(pkg), r -> Ui.toast(this, r.all())));
+        } else {
+            Intent i = new Intent(Intent.ACTION_DELETE, Uri.fromParts("package", pkg, null));
+            openNewTask(i);
+        }
+    }
+
+    /** Apps que nunca devem ser fechados pelo "FECHAR TODOS". */
+    public Set<String> keepPackages() {
+        Set<String> s = new HashSet<>();
+        s.add(getPackageName());
+        s.add(Sh.SHIZUKU_PKG);
+        s.add("com.android.systemui");
+        try {
+            String ime = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+            if (ime != null && ime.contains("/")) s.add(ime.substring(0, ime.indexOf('/')));
+            Intent h = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            ResolveInfo ri = getPackageManager().resolveActivity(h, PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri != null && ri.activityInfo != null && !"android".equals(ri.activityInfo.packageName)) {
+                s.add(ri.activityInfo.packageName);
+            }
+        } catch (Throwable ignored) {
+        }
+        return s;
+    }
+
+    /** Escreve em Settings.System direto (se permitido) ou via Shizuku. */
+    public boolean putSystemInt(String key, int value) {
+        try {
+            if (Settings.System.canWrite(this) && Settings.System.putInt(getContentResolver(), key, value)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (Sh.ready()) {
+            Sh.exec("settings put system " + Sh.q(key) + " " + value, null);
+            return true;
+        }
+        Ui.toast(this, "Precisa do Shizuku (ou de CONFIGURAR PERMISSOES)");
+        return false;
+    }
+}
