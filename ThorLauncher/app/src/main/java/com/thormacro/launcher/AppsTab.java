@@ -63,6 +63,7 @@ final class AppsTab implements LauncherActivity.Tab {
     private List<Apps.Entry> all = new ArrayList<>();
     private final List<Apps.Entry> emulators = new ArrayList<>();
     private final List<Apps.Entry> androidGames = new ArrayList<>();
+    private final List<Apps.Entry> otherApps = new ArrayList<>();
     private List<Apps.Entry> carouselItems = emulators;
     private int mode = MODE_EMULATORS;
 
@@ -73,7 +74,7 @@ final class AppsTab implements LauncherActivity.Tab {
         // Barra das 3 sub-abas (bloqueada para D-pad: apenas LT/RT ou toque)
         LinearLayout subTabs = Ui.hbox(a);
         subTabs.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        String[] labels = {"EMULADORES", "ANDROID GAMES", "TODOS"};
+        String[] labels = {"EMULADORES", "JOGOS", "APPS"};
         for (int i = 0; i < MODE_COUNT; i++) {
             final int idx = i;
             TextView b = Ui.button(a, labels[i], v -> setMode(idx));
@@ -299,9 +300,13 @@ final class AppsTab implements LauncherActivity.Tab {
         Set<String> gameKeys = Prefs.androidGames(a);
         emulators.clear();
         androidGames.clear();
+        otherApps.clear();
         for (Apps.Entry e : all) {
-            if (emuKeys.contains(e.key())) emulators.add(e);
-            if (gameKeys.contains(e.key())) androidGames.add(e);
+            boolean isEmu = emuKeys.contains(e.key());
+            boolean isGame = gameKeys.contains(e.key());
+            if (isEmu) emulators.add(e);
+            if (isGame) androidGames.add(e);
+            if (!isEmu && !isGame) otherApps.add(e);
         }
         gridAdapter.notifyDataSetChanged();
         if (mode == MODE_EMULATORS || mode == MODE_ANDROID_GAMES) {
@@ -321,7 +326,7 @@ final class AppsTab implements LauncherActivity.Tab {
             counter.setText("");
             emptyTxt.setText(mode == MODE_EMULATORS
                     ? "NENHUM EMULADOR MARCADO.\n\nAperte SELECT para editar."
-                    : "NENHUM ANDROID GAME MARCADO.\n\nAperte SELECT para editar.");
+                    : "NENHUM JOGO MARCADO.\n\nAperte SELECT para editar.");
         } else {
             if (centeredPos >= carouselItems.size()) centeredPos = carouselItems.size() - 1;
             if (centeredPos < 0) centeredPos = 0;
@@ -373,7 +378,7 @@ final class AppsTab implements LauncherActivity.Tab {
         String[] items = {
                 "ABRIR",
                 isEmu ? "REMOVER DE EMULADORES" : "MARCAR COMO EMULADOR",
-                isGame ? "REMOVER DE ANDROID GAMES" : "MARCAR COMO ANDROID GAME",
+                isGame ? "REMOVER DE JOGOS" : "MARCAR COMO JOGO",
                 "FECHAR APP",
                 "INFO DO APP",
                 "DESINSTALAR"
@@ -414,7 +419,7 @@ final class AppsTab implements LauncherActivity.Tab {
         int pad = Ui.dp(a, 12);
         panel.setPadding(pad, pad, pad, pad);
 
-        panel.addView(Ui.text(a, forEmulators ? "EDITAR EMULADORES" : "EDITAR ANDROID GAMES", 10, Ui.C0),
+        panel.addView(Ui.text(a, forEmulators ? "EDITAR EMULADORES" : "EDITAR JOGOS", 10, Ui.C0),
                 Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 8));
 
         ScrollView sv = new ScrollView(a);
@@ -603,23 +608,23 @@ final class AppsTab implements LauncherActivity.Tab {
 
         @Override
         public void onBindViewHolder(@NonNull GridVH h, int pos) {
-            Apps.Entry e = all.get(pos);
+            Apps.Entry e = otherApps.get(pos);
             h.icon.setImageBitmap(e.icon);
             h.label.setText(e.label);
             h.itemView.setOnClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
-                if (p != RecyclerView.NO_POSITION) a.launchApp(all.get(p).cn);
+                if (p != RecyclerView.NO_POSITION) a.launchApp(otherApps.get(p).cn);
             });
             h.itemView.setOnLongClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
-                if (p != RecyclerView.NO_POSITION) showMenu(all.get(p));
+                if (p != RecyclerView.NO_POSITION) showMenu(otherApps.get(p));
                 return true;
             });
             h.itemView.setOnKeyListener((v, keyCode, ev) -> {
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                     if (ev.getAction() == KeyEvent.ACTION_UP) {
                         int p = h.getBindingAdapterPosition();
-                        if (p != RecyclerView.NO_POSITION) showMenu(all.get(p));
+                        if (p != RecyclerView.NO_POSITION) showMenu(otherApps.get(p));
                     }
                     return true;
                 }
@@ -629,7 +634,7 @@ final class AppsTab implements LauncherActivity.Tab {
 
         @Override
         public int getItemCount() {
-            return all.size();
+            return otherApps.size();
         }
     }
 }

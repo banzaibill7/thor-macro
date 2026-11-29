@@ -50,7 +50,7 @@ public class LauncherActivity extends Activity {
         void onHide();
     }
 
-    private static final String[] TAB_NAMES = {"APPS", "ABERTOS", "AJUSTES"};
+    private static final String[] TAB_NAMES = {"APLICATIVOS", "ABERTOS", "AJUSTES"};
 
     private Tab[] tabs;
     private AppsTab appsTab;
@@ -100,12 +100,15 @@ public class LauncherActivity extends Activity {
         int pad = Ui.dp(this, 6);
         root.setPadding(pad, pad, pad, pad);
 
-        // Barra de status
+        // Barra de status (bloqueada para D-pad: toque em THOR MACRO abre/fecha notificacoes)
         LinearLayout bar = Ui.hbox(this);
+        bar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         bar.setBackground(Ui.box(this, Ui.C0, Ui.C0, 0));
         bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 7), Ui.dp(this, 8), Ui.dp(this, 7));
         TextView brand = Ui.text(this, "THOR MACRO", 9, Ui.C3);
         brand.setOnClickListener(v -> toggleNotif());
+        brand.setFocusable(false);
+        brand.setFocusableInTouchMode(false);
         bar.addView(brand, Ui.lpw(1));
         shizuku = statusText(bar);
         wifi = statusText(bar);
