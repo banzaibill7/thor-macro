@@ -102,7 +102,9 @@ public final class Platforms {
         return new EmuPreset(id, name, pkg, act, action, key, null, "extra_uri");
     }
 
+    // Ordenado por Empresa -> Portateis (por ano) -> Mesa (por ano)
     public static final List<Spec> ALL = Arrays.asList(
+            // ===== NINTENDO — PORTATEIS (1989 -> 2017) =====
             new Spec("gb", "Game Boy", "GB", 9, "Nintendo - Game Boy",
                     new String[]{"gb", "zip", "7z"}, new String[]{"gb", "gameboy"},
                     new EmuPreset[]{
@@ -141,31 +143,6 @@ public final class Platforms {
                             view("gbaemu", "GBA.emu", "com.explusalpha.GbaEmu", "com.imagine.BaseActivity"),
                             view("pokedaisy_gba", "PokeDaisy", "com.pokedaisy.app", "com.pokedaisy.app.LaunchActivity")
                     }),
-            new Spec("nes", "NES / Famicom", "NES", 3, "Nintendo - Nintendo Entertainment System",
-                    new String[]{"nes", "unf", "fds", "zip", "7z"}, new String[]{"nes", "famicom", "fc"},
-                    new EmuPreset[]{
-                            ra64("ra64_fceumm", "FCEUmm", "fceumm_libretro_android.so"),
-                            ra("ra_fceumm", "FCEUmm", "fceumm_libretro_android.so"),
-                            ra64("ra64_nestopia", "Nestopia", "nestopia_libretro_android.so"),
-                            view("nesemu", "NES.emu", "com.explusalpha.NesEmu", "com.imagine.BaseActivity")
-                    }),
-            new Spec("snes", "Super Nintendo", "SNES", 4, "Nintendo - Super Nintendo Entertainment System",
-                    new String[]{"sfc", "smc", "fig", "swc", "zip", "7z"}, new String[]{"snes", "sfc", "supernintendo"},
-                    new EmuPreset[]{
-                            ra64("ra64_snes9x", "Snes9x", "snes9x_libretro_android.so"),
-                            ra("ra_snes9x", "Snes9x", "snes9x_libretro_android.so"),
-                            ra64("ra64_bsnes", "bsnes", "bsnes_libretro_android.so"),
-                            view("snes9xex", "Snes9x EX+", "com.explusalpha.Snes9xPlus", "com.imagine.BaseActivity")
-                    }),
-            new Spec("n64", "Nintendo 64", "N64", 14, "Nintendo - Nintendo 64",
-                    new String[]{"z64", "n64", "v64", "zip", "7z"}, new String[]{"n64", "nintendo64"},
-                    new EmuPreset[]{
-                            view("m64plus_pro", "M64Plus FZ Pro", "org.mupen64plusae.v3.fzurita.pro", "paulscode.android.mupen64plusae.SplashActivity"),
-                            view("m64plus", "M64Plus FZ", "org.mupen64plusae.v3.fzurita", "paulscode.android.mupen64plusae.SplashActivity"),
-                            view("m64plus_alpha", "M64Plus AE", "org.mupen64plusae.v3.alpha", "paulscode.android.mupen64plusae.SplashActivity"),
-                            ra64("ra64_mupen", "Mupen64Plus-Next", "mupen64plus_next_gles3_libretro_android.so"),
-                            ra("ra_mupen", "Mupen64Plus-Next", "mupen64plus_next_gles3_libretro_android.so")
-                    }),
             new Spec("nds", "Nintendo DS", "NDS", 15, "Nintendo - Nintendo DS",
                     new String[]{"nds", "dsi", "zip", "7z"}, new String[]{"nds", "ds", "nintendods"},
                     new EmuPreset[]{
@@ -190,30 +167,6 @@ public final class Platforms {
                             view("citra", "Citra", "org.citra.citra_emu", "org.citra.citra_emu.activities.EmulationActivity"),
                             view("citra_canary", "Citra Canary", "org.citra.citra_emu.canary", "org.citra.citra_emu.activities.EmulationActivity"),
                             extraPath("citra_mmj", "Citra MMJ", "org.citra.emu", "org.citra.emu.ui.EmulationActivity", "android.intent.action.VIEW", "GamePath")
-                    }),
-            new Spec("gc", "GameCube", "GC", 13, "Nintendo - GameCube",
-                    new String[]{"iso", "gcm", "rvz", "ciso", "gcz", "wia", "chd"}, new String[]{"gc", "gamecube", "ngc"},
-                    new EmuPreset[]{
-                            view("dolphin", "Dolphin", "org.dolphinemu.dolphinemu", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
-                            view("dolphin_hh", "Dolphin Handheld", "org.dolphinemu.handheld", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
-                            view("dolphin_mmjr", "Dolphin MMJR", "org.mm.jr", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
-                            view("dolphin_mmjr2", "Dolphin MMJR2", "org.dolphinemu.mmjr", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
-                            view("dolphin_mmj", "Dolphin MMJ", "org.mm.j", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
-                            view("primehack", "PrimeHack", "org.shiiion.primehack", "org.dolphinemu.dolphinemu.ui.main.MainActivity")
-                    }),
-            new Spec("wii", "Nintendo Wii", "WII", 16, "Nintendo - Wii",
-                    new String[]{"iso", "wbfs", "rvz", "ciso", "gcz", "wia"}, new String[]{"wii"},
-                    new EmuPreset[]{
-                            view("dolphin_wii", "Dolphin", "org.dolphinemu.dolphinemu", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
-                            view("dolphin_hh_wii", "Dolphin Handheld", "org.dolphinemu.handheld", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
-                            view("dolphin_mmjr_wii", "Dolphin MMJR", "org.mm.jr", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
-                            view("dolphin_mmjr2_wii", "Dolphin MMJR2", "org.dolphinemu.mmjr", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
-                            view("primehack_wii", "PrimeHack", "org.shiiion.primehack", "org.dolphinemu.dolphinemu.ui.main.MainActivity")
-                    }),
-            new Spec("wiiu", "Nintendo Wii U", "WIIU", 18, "Nintendo - Wii U",
-                    new String[]{"wua", "wux", "wud", "rpx"}, new String[]{"wiiu"},
-                    new EmuPreset[]{
-                            view("cemu", "Cemu", "info.cemu.cemu", "info.cemu.cemu.emulation.EmulationActivity")
                     }),
             new Spec("switch", "Nintendo Switch", "NSW", 225, "",
                     new String[]{"nsp", "xci", "nca", "nup", "nsz", "xcz", "nro", "nso"},
@@ -240,6 +193,67 @@ public final class Platforms {
                             nfc("lemon_lite", "Lemon Lite", "dev.lemon.lemon_emulator.lite", "dev.lemon.lemon_emu.activities.EmulationActivity"),
                             view("skyline", "Skyline", "skyline.emu", "emu.skyline.EmulationActivity")
                     }),
+            // ===== NINTENDO — MESA (1983 -> 2012) =====
+            new Spec("nes", "NES / Famicom", "NES", 3, "Nintendo - Nintendo Entertainment System",
+                    new String[]{"nes", "unf", "fds", "zip", "7z"}, new String[]{"nes", "famicom", "fc"},
+                    new EmuPreset[]{
+                            ra64("ra64_fceumm", "FCEUmm", "fceumm_libretro_android.so"),
+                            ra("ra_fceumm", "FCEUmm", "fceumm_libretro_android.so"),
+                            ra64("ra64_nestopia", "Nestopia", "nestopia_libretro_android.so"),
+                            view("nesemu", "NES.emu", "com.explusalpha.NesEmu", "com.imagine.BaseActivity")
+                    }),
+            new Spec("snes", "Super Nintendo", "SNES", 4, "Nintendo - Super Nintendo Entertainment System",
+                    new String[]{"sfc", "smc", "fig", "swc", "zip", "7z"}, new String[]{"snes", "sfc", "supernintendo"},
+                    new EmuPreset[]{
+                            ra64("ra64_snes9x", "Snes9x", "snes9x_libretro_android.so"),
+                            ra("ra_snes9x", "Snes9x", "snes9x_libretro_android.so"),
+                            ra64("ra64_bsnes", "bsnes", "bsnes_libretro_android.so"),
+                            view("snes9xex", "Snes9x EX+", "com.explusalpha.Snes9xPlus", "com.imagine.BaseActivity")
+                    }),
+            new Spec("n64", "Nintendo 64", "N64", 14, "Nintendo - Nintendo 64",
+                    new String[]{"z64", "n64", "v64", "zip", "7z"}, new String[]{"n64", "nintendo64"},
+                    new EmuPreset[]{
+                            view("m64plus_pro", "M64Plus FZ Pro", "org.mupen64plusae.v3.fzurita.pro", "paulscode.android.mupen64plusae.SplashActivity"),
+                            view("m64plus", "M64Plus FZ", "org.mupen64plusae.v3.fzurita", "paulscode.android.mupen64plusae.SplashActivity"),
+                            view("m64plus_alpha", "M64Plus AE", "org.mupen64plusae.v3.alpha", "paulscode.android.mupen64plusae.SplashActivity"),
+                            ra64("ra64_mupen", "Mupen64Plus-Next", "mupen64plus_next_gles3_libretro_android.so"),
+                            ra("ra_mupen", "Mupen64Plus-Next", "mupen64plus_next_gles3_libretro_android.so")
+                    }),
+            new Spec("gc", "GameCube", "GC", 13, "Nintendo - GameCube",
+                    new String[]{"iso", "gcm", "rvz", "ciso", "gcz", "wia", "chd"}, new String[]{"gc", "gamecube", "ngc"},
+                    new EmuPreset[]{
+                            view("dolphin", "Dolphin", "org.dolphinemu.dolphinemu", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
+                            view("dolphin_hh", "Dolphin Handheld", "org.dolphinemu.handheld", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
+                            view("dolphin_mmjr", "Dolphin MMJR", "org.mm.jr", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
+                            view("dolphin_mmjr2", "Dolphin MMJR2", "org.dolphinemu.mmjr", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
+                            view("dolphin_mmj", "Dolphin MMJ", "org.mm.j", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
+                            view("primehack", "PrimeHack", "org.shiiion.primehack", "org.dolphinemu.dolphinemu.ui.main.MainActivity")
+                    }),
+            new Spec("wii", "Nintendo Wii", "WII", 16, "Nintendo - Wii",
+                    new String[]{"iso", "wbfs", "rvz", "ciso", "gcz", "wia"}, new String[]{"wii"},
+                    new EmuPreset[]{
+                            view("dolphin_wii", "Dolphin", "org.dolphinemu.dolphinemu", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
+                            view("dolphin_hh_wii", "Dolphin Handheld", "org.dolphinemu.handheld", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
+                            view("dolphin_mmjr_wii", "Dolphin MMJR", "org.mm.jr", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
+                            view("dolphin_mmjr2_wii", "Dolphin MMJR2", "org.dolphinemu.mmjr", "org.dolphinemu.dolphinemu.ui.main.MainActivity"),
+                            view("primehack_wii", "PrimeHack", "org.shiiion.primehack", "org.dolphinemu.dolphinemu.ui.main.MainActivity")
+                    }),
+            new Spec("wiiu", "Nintendo Wii U", "WIIU", 18, "Nintendo - Wii U",
+                    new String[]{"wua", "wux", "wud", "rpx"}, new String[]{"wiiu"},
+                    new EmuPreset[]{
+                            view("cemu", "Cemu", "info.cemu.cemu", "info.cemu.cemu.emulation.EmulationActivity")
+                    }),
+            // ===== SONY — PORTATEIS (2004) =====
+            new Spec("psp", "PlayStation Portable", "PSP", 61, "Sony - PlayStation Portable",
+                    new String[]{"iso", "cso", "chd", "pbp"}, new String[]{"psp"},
+                    new EmuPreset[]{
+                            view("ppsspp_gold", "PPSSPP Gold", "org.ppsspp.ppssppgold", "org.ppsspp.ppsspp.PpssppActivity"),
+                            view("ppsspp", "PPSSPP", "org.ppsspp.ppsspp", "org.ppsspp.ppsspp.PpssppActivity"),
+                            view("ppsspp_duo", "PPSSPP Duo", "org.ppsspp.ppssppduo", "org.ppsspp.ppsspp.PpssppActivity"),
+                            view("ppsspp_legacy", "PPSSPP Legacy", "org.ppsspp.ppsspplegacy", "org.ppsspp.ppsspp.PpssppActivity"),
+                            ra64("ra64_ppsspp", "PPSSPP", "ppsspp_libretro_android.so")
+                    }),
+            // ===== SONY — MESA (1994 -> 2006) =====
             new Spec("psx", "PlayStation 1", "PS1", 57, "Sony - PlayStation",
                     new String[]{"chd", "cue", "bin", "pbp", "m3u", "iso", "img"}, new String[]{"psx", "ps1", "ps", "playstation"},
                     new EmuPreset[]{
@@ -280,14 +294,19 @@ public final class Platforms {
                             extraPath("armsx3_play", "ARMSX3 (Play)", "com.armsx3.play", "com.armsx2.Main", "android.intent.action.VIEW", "path"),
                             extraPath("emucorec", "EmuCoreC", "com.sbro.emucorec", "com.sbro.emucorec.core.ps3.Emulator", null, "gamePath")
                     }),
-            new Spec("psp", "PlayStation Portable", "PSP", 61, "Sony - PlayStation Portable",
-                    new String[]{"iso", "cso", "chd", "pbp"}, new String[]{"psp"},
+            // ===== SEGA — PORTATEIS (1990) =====
+            new Spec("gg", "Game Gear", "GG", 21, "Sega - Game Gear",
+                    new String[]{"gg", "zip", "7z"}, new String[]{"gamegear", "gg"},
                     new EmuPreset[]{
-                            view("ppsspp_gold", "PPSSPP Gold", "org.ppsspp.ppssppgold", "org.ppsspp.ppsspp.PpssppActivity"),
-                            view("ppsspp", "PPSSPP", "org.ppsspp.ppsspp", "org.ppsspp.ppsspp.PpssppActivity"),
-                            view("ppsspp_duo", "PPSSPP Duo", "org.ppsspp.ppssppduo", "org.ppsspp.ppsspp.PpssppActivity"),
-                            view("ppsspp_legacy", "PPSSPP Legacy", "org.ppsspp.ppsspplegacy", "org.ppsspp.ppsspp.PpssppActivity"),
-                            ra64("ra64_ppsspp", "PPSSPP", "ppsspp_libretro_android.so")
+                            ra64("ra64_gg", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so"),
+                            ra("ra_gg", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so")
+                    }),
+            // ===== SEGA — MESA (1985 -> 1998) =====
+            new Spec("sms", "Master System", "SMS", 2, "Sega - Master System - Mark III",
+                    new String[]{"sms", "zip", "7z"}, new String[]{"mastersystem", "sms"},
+                    new EmuPreset[]{
+                            ra64("ra64_sms", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so"),
+                            ra("ra_sms", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so")
                     }),
             new Spec("md", "Mega Drive / Genesis", "MD", 1, "Sega - Mega Drive - Genesis",
                     new String[]{"md", "gen", "bin", "smd", "zip", "7z"}, new String[]{"megadrive", "md", "genesis"},
@@ -295,18 +314,6 @@ public final class Platforms {
                             ra64("ra64_genplus", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so"),
                             ra("ra_genplus", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so"),
                             view("mdemu", "MD.emu", "com.explusalpha.MdEmu", "com.imagine.BaseActivity")
-                    }),
-            new Spec("sms", "Master System", "SMS", 2, "Sega - Master System - Mark III",
-                    new String[]{"sms", "zip", "7z"}, new String[]{"mastersystem", "sms"},
-                    new EmuPreset[]{
-                            ra64("ra64_sms", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so"),
-                            ra("ra_sms", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so")
-                    }),
-            new Spec("gg", "Game Gear", "GG", 21, "Sega - Game Gear",
-                    new String[]{"gg", "zip", "7z"}, new String[]{"gamegear", "gg"},
-                    new EmuPreset[]{
-                            ra64("ra64_gg", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so"),
-                            ra("ra_gg", "Genesis Plus GX", "genesis_plus_gx_libretro_android.so")
                     }),
             new Spec("saturn", "Sega Saturn", "SAT", 22, "Sega - Saturn",
                     new String[]{"chd", "cue", "iso", "mds", "m3u"}, new String[]{"saturn", "sat"},
@@ -323,6 +330,7 @@ public final class Platforms {
                             view("redream", "Redream", "io.recompiled.redream", "io.recompiled.redream.MainActivity"),
                             ra64("ra64_flycast", "Flycast", "flycast_libretro_android.so")
                     }),
+            // ===== NEC / SNK / ARCADE (1987 -> 1990+) =====
             new Spec("pce", "PC Engine / TurboGrafx", "PCE", 31, "NEC - PC Engine - TurboGrafx 16",
                     new String[]{"pce", "chd", "cue", "zip", "7z"}, new String[]{"pcengine", "pce", "tg16"},
                     new EmuPreset[]{

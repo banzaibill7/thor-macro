@@ -371,6 +371,8 @@ final class PlatformsView {
     // ==================== ABRIR / FECHAR PLATAFORMA ====================
 
     private void openPlatform(Platforms.Spec spec) {
+        int idx = enabledSpecs.indexOf(spec);
+        if (idx >= 0) centeredPos = idx;
         openSpec = spec;
         platPane.setVisibility(View.GONE);
         gamesPane.setVisibility(View.VISIBLE);
@@ -381,11 +383,28 @@ final class PlatformsView {
 
     private void closePlatform() {
         cancelScrape.set(true);
+        int restorePos = centeredPos;
+        if (openSpec != null) {
+            int idx = enabledSpecs.indexOf(openSpec);
+            if (idx >= 0) restorePos = idx;
+        }
         openSpec = null;
         gamesPane.setVisibility(View.GONE);
         platPane.setVisibility(View.VISIBLE);
-        reloadPlatforms();
-        focusContent();
+        centeredPos = Math.max(0, Math.min(enabledSpecs.size() - 1, restorePos));
+        final int targetPos = centeredPos;
+        platAdapter.notifyDataSetChanged();
+        carousel.post(() -> {
+            carouselLm.scrollToPositionWithOffset(targetPos, 0);
+            carousel.post(() -> {
+                centeredPos = targetPos;
+                updateCarouselVisuals();
+                if (!carousel.isInTouchMode()) {
+                    RecyclerView.ViewHolder vh = carousel.findViewHolderForAdapterPosition(targetPos);
+                    if (vh != null) vh.itemView.requestFocus();
+                }
+            });
+        });
     }
 
     private void updateGamesHeader() {
@@ -476,6 +495,7 @@ final class PlatformsView {
 
     private void showPlatformsMenu() {
         String[] items = {
+                "ATUALIZAR BIBLIOTECA",
                 "AUTO-DETECTAR PASTA DE ROMS (+)",
                 "ESCOLHER PLATAFORMAS",
                 "CONTA SCREENSCRAPER"
@@ -483,6 +503,9 @@ final class PlatformsView {
         Ui.menu(a, "PLATAFORMAS", items, which -> {
             switch (which) {
                 case 0:
+                    refreshAllLibrary();
+                    break;
+                case 1:
                     FolderBrowser.pick(a, "PASTA RAIZ DE ROMS (INTERNO OU SD)", "", dir -> {
                         Sh.bg(() -> {
                             int n = RomStore.autoDetectFromRoot(a, dir);
@@ -501,15 +524,37 @@ final class PlatformsView {
                         });
                     });
                     break;
-                case 1:
+                case 2:
                     showPlatformChecklist();
                     break;
-                case 2:
+                case 3:
                     showScreenScraperConfig();
                     break;
                 default:
                     break;
             }
+        });
+    }
+
+    /** Re-escaneia todas as plataformas ativas (interno + microSD + Peanuts Native). */
+    private void refreshAllLibrary() {
+        if (enabledSpecs.isEmpty()) {
+            Ui.toast(a, "Nenhuma plataforma ativa");
+            return;
+        }
+        Ui.toast(a, "Atualizando biblioteca...");
+        final List<Platforms.Spec> snap = new ArrayList<>(enabledSpecs);
+        Sh.bg(() -> {
+            int totalGames = 0;
+            for (Platforms.Spec sp : snap) {
+                totalGames += RomStore.scan(a, sp).size();
+            }
+            final int total = totalGames;
+            final int plats = snap.size();
+            Sh.main(() -> {
+                Ui.toast(a, "Biblioteca atualizada: " + total + " jogo(s) em " + plats + " plataforma(s)");
+                reloadPlatforms();
+            });
         });
     }
 
@@ -1036,11 +1081,15 @@ final class PlatformsView {
                 return true;
             });
             h.itemView.setOnKeyListener((v, keyCode, ev) -> {
+                int p = h.getBindingAdapterPosition();
+                if (p == RecyclerView.NO_POSITION) return false;
+                if (ev.getAction() == KeyEvent.ACTION_DOWN) {
+                    // Trava o cursor no primeiro e ultimo jogo para nao escapar da lista
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && p >= games.size() - 1) return true;
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP && p <= 0) return true;
+                }
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
-                    if (ev.getAction() == KeyEvent.ACTION_UP) {
-                        int p = h.getBindingAdapterPosition();
-                        if (p != RecyclerView.NO_POSITION) showGameMenu(games.get(p));
-                    }
+                    if (ev.getAction() == KeyEvent.ACTION_UP) showGameMenu(games.get(p));
                     return true;
                 }
                 return false;
