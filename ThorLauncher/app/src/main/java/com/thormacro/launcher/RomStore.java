@@ -9,14 +9,17 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Cache e scanner de ROMs + metadados (titulo, sinopse, ano, genero, capa) por plataforma. */
@@ -27,6 +30,7 @@ public final class RomStore {
 
     public static final class Game {
         public String path;
+        public String peanutsUri = ""; // se tambem houver build pronta no Peanuts Native
         public String fileName;
         public String title;
         public String desc = "";
@@ -122,6 +126,7 @@ public final class RomStore {
                 JSONObject o = arr.getJSONObject(i);
                 Game g = new Game();
                 g.path = o.optString("path", "");
+                g.peanutsUri = o.optString("peanuts", "");
                 g.fileName = o.optString("file", "");
                 g.title = o.optString("title", g.fileName);
                 g.desc = o.optString("desc", "");
@@ -142,6 +147,7 @@ public final class RomStore {
             for (Game g : games) {
                 JSONObject o = new JSONObject();
                 o.put("path", g.path);
+                if (g.peanutsUri != null && !g.peanutsUri.isEmpty()) o.put("peanuts", g.peanutsUri);
                 o.put("file", g.fileName);
                 o.put("title", g.title);
                 o.put("desc", g.desc);
@@ -217,9 +223,116 @@ public final class RomStore {
             scanPeanutsBuilt(c, dirs, prev, seenPaths, result);
         }
 
+        // Remove duplicados (ex.: ROM original + build do Peanuts, ou mesma ROM em SD e Interno)
+        result = deduplicate(result, isSwitch);
+
         Collections.sort(result, (x, y) -> x.title.compareToIgnoreCase(y.title));
         saveCached(c, spec.id, result);
         return result;
+    }
+
+    private static final Pattern TID_PAT = Pattern.compile("(0[14]00[0-9A-Fa-f]{12})");
+
+    private static String extractTitleId(Game g) {
+        if (g.peanutsUri != null && !g.peanutsUri.isEmpty()) {
+            Matcher m = TID_PAT.matcher(g.peanutsUri);
+            if (m.find()) return m.group(1).toUpperCase(Locale.ROOT);
+        }
+        if (g.path != null) {
+            Matcher m = TID_PAT.matcher(g.path);
+            if (m.find()) return m.group(1).toUpperCase(Locale.ROOT);
+        }
+        if (g.fileName != null) {
+            Matcher m = TID_PAT.matcher(g.fileName);
+            if (m.find()) return m.group(1).toUpperCase(Locale.ROOT);
+        }
+        return null;
+    }
+
+    private static String normTitle(String s) {
+        if (s == null) return "";
+        String t = TAGS.matcher(s).replaceAll(" ");
+        t = Normalizer.normalize(t, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ")
+                .trim();
+        return t;
+    }
+
+    /** Mescla entradas duplicadas preservando capa/sinopse e o link peanuts:// quando existir. */
+    private static List<Game> deduplicate(List<Game> list, boolean isSwitch) {
+        List<Game> out = new ArrayList<>();
+        for (Game g : list) {
+            // Limpa sufixo antigo [Peanuts] se veio do cache anterior
+            if (g.title != null && g.title.endsWith(" [Peanuts]")) {
+                g.title = g.title.substring(0, g.title.length() - " [Peanuts]".length()).trim();
+            }
+            if (g.path != null && g.path.startsWith("peanuts://") && (g.peanutsUri == null || g.peanutsUri.isEmpty())) {
+                g.peanutsUri = g.path;
+            }
+            // Ignora arquivos de Update/DLC de Switch na lista principal
+            if (isSwitch && g.path != null && !g.path.startsWith("peanuts://")) {
+                String low = g.fileName.toLowerCase(Locale.ROOT);
+                if (low.contains("[upd]") || low.contains("[dlc]") || low.contains("update")) {
+                    String tid = extractTitleId(g);
+                    if (tid == null || !tid.endsWith("000")) continue;
+                }
+            }
+
+            String gTid = isSwitch ? extractTitleId(g) : null;
+            String gNorm = normTitle(g.title);
+
+            Game match = null;
+            for (Game existing : out) {
+                String eTid = isSwitch ? extractTitleId(existing) : null;
+                if (gTid != null && gTid.equals(eTid)) {
+                    match = existing;
+                    break;
+                }
+                String eNorm = normTitle(existing.title);
+                if (!gNorm.isEmpty() && gNorm.equals(eNorm)) {
+                    match = existing;
+                    break;
+                }
+                // Switch: se um for Peanuts e o outro ROM com nome curto/longo (ex.: "Xenoblade Chronicles X" vs "... Definitive Edition")
+                if (isSwitch && !gNorm.isEmpty() && !eNorm.isEmpty()
+                        && (gNorm.startsWith(eNorm + " ") || eNorm.startsWith(gNorm + " "))) {
+                    boolean onePeanuts = (g.peanutsUri != null && !g.peanutsUri.isEmpty())
+                            != (existing.peanutsUri != null && !existing.peanutsUri.isEmpty());
+                    if (onePeanuts) {
+                        match = existing;
+                        break;
+                    }
+                }
+            }
+
+            if (match == null) {
+                out.add(g);
+            } else {
+                // Mescla: preserva caminho real da ROM + peanutsUri + capa/metadados
+                if ((match.peanutsUri == null || match.peanutsUri.isEmpty())
+                        && g.peanutsUri != null && !g.peanutsUri.isEmpty()) {
+                    match.peanutsUri = g.peanutsUri;
+                }
+                if (match.path != null && match.path.startsWith("peanuts://")
+                        && g.path != null && !g.path.startsWith("peanuts://")) {
+                    match.path = g.path;
+                    match.fileName = g.fileName;
+                }
+                if (match.coverPath.isEmpty() && !g.coverPath.isEmpty()) match.coverPath = g.coverPath;
+                if (match.desc.isEmpty() && !g.desc.isEmpty()) match.desc = g.desc;
+                if (match.year.isEmpty() && !g.year.isEmpty()) match.year = g.year;
+                if (match.genre.isEmpty() && !g.genre.isEmpty()) match.genre = g.genre;
+                if (match.dev.isEmpty() && !g.dev.isEmpty()) match.dev = g.dev;
+                // Prefere o titulo mais bonito (ex.: oficial do Peanuts sobre nome cru do arquivo)
+                if (g.title != null && g.title.length() > match.title.length()
+                        && !g.title.matches("[0-9A-Fa-f]{16}")) {
+                    match.title = g.title;
+                }
+            }
+        }
+        return out;
     }
 
     private static String smartTitle(File f, Game g) {
@@ -293,12 +406,16 @@ public final class RomStore {
             if (g == null) {
                 g = new Game();
                 g.path = key;
+                g.peanutsUri = key;
                 g.fileName = tid + ".nup";
                 String name = resolvePeanutsTitle(tid);
-                g.title = (name != null ? name : tid) + " [Peanuts]";
-            } else if (g.title.startsWith(tid)) {
-                String name = resolvePeanutsTitle(tid);
-                if (name != null) g.title = name + " [Peanuts]";
+                g.title = name != null ? name : tid;
+            } else {
+                g.peanutsUri = key;
+                if (g.title.startsWith(tid)) {
+                    String name = resolvePeanutsTitle(tid);
+                    if (name != null) g.title = name;
+                }
             }
             result.add(g);
         }

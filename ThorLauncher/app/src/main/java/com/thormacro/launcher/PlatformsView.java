@@ -269,7 +269,7 @@ final class PlatformsView {
         // Rodape de legenda (nao selecionavel pelo D-pad)
         LinearLayout gFoot = Ui.hbox(a);
         gFoot.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        TextView gLegend = Ui.text(a, "A: Jogar  B: Voltar  </>: Letra  Y: Opcoes  Sel.: Config", 7, Ui.C1);
+        TextView gLegend = Ui.text(a, "B: Jogar  A: Voltar  </>: Letra  Y: Opcoes  Sel.: Config", 7, Ui.C1);
         gLegend.setSingleLine(true);
         gLegend.setEllipsize(TextUtils.TruncateAt.END);
         gLegend.setClickable(true);
@@ -432,8 +432,10 @@ final class PlatformsView {
     private void updateGamesHeader() {
         if (openSpec == null) return;
         gamesTitle.setText(openSpec.name.toUpperCase() + " (" + games.size() + ")");
-        Platforms.EmuPreset emu = Platforms.resolveEmulator(a, openSpec);
-        gamesEmuInfo.setText(emu != null ? emu.name : "SEM EMULADOR");
+        RomStore.Game cur = (selectedGameIdx >= 0 && selectedGameIdx < games.size()) ? games.get(selectedGameIdx) : null;
+        Platforms.EmuPreset emu = Platforms.resolveEmulatorForGame(a, openSpec, cur);
+        boolean custom = cur != null && Platforms.hasGameEmulator(a, cur);
+        gamesEmuInfo.setText(emu != null ? ((custom ? "*" : "") + emu.name) : "SEM EMULADOR");
     }
 
     private void loadPlatformGames(Platforms.Spec spec, boolean forceScan) {
@@ -467,6 +469,7 @@ final class PlatformsView {
     }
 
     private void showGameDetail(RomStore.Game g) {
+        updateGamesHeader();
         if (g == null) {
             coverView.setImageBitmap(null);
             coverEmpty.setVisibility(View.VISIBLE);
@@ -670,8 +673,9 @@ final class PlatformsView {
         final Platforms.Spec spec = openSpec;
         String[] items = {
                 "JOGAR",
+                "EMULADOR DESTE JOGO",
                 "BAIXAR CAPA DESTE JOGO",
-                "ESCOLHER EMULADOR"
+                "EMULADOR DA PLATAFORMA"
         };
         Ui.menu(a, g.title, items, which -> {
             switch (which) {
@@ -679,6 +683,9 @@ final class PlatformsView {
                     EmulatorLauncher.launch(a, spec, g);
                     break;
                 case 1:
+                    pickEmulator(spec, g);
+                    break;
+                case 2:
                     Ui.toast(a, "Buscando capa...");
                     Sh.bg(() -> {
                         Scraper.Outcome o = Scraper.scrapeOne(a, spec, g);
@@ -696,8 +703,8 @@ final class PlatformsView {
                         });
                     });
                     break;
-                case 2:
-                    pickEmulator(spec);
+                case 3:
+                    pickEmulator(spec, null);
                     break;
                 default:
                     break;
@@ -743,56 +750,76 @@ final class PlatformsView {
     }
 
     private void pickEmulator(Platforms.Spec spec) {
+        pickEmulator(spec, null);
+    }
+
+    /** Se game != null, define o emulador apenas para aquele jogo; senao define o padrao da plataforma. */
+    private void pickEmulator(Platforms.Spec spec, RomStore.Game game) {
         Ui.toast(a, "Verificando emuladores e nucleos do RetroArch...");
         Sh.bg(() -> {
             List<Platforms.EmuPreset> options = new ArrayList<>();
-            // 1) Emuladores standalone instalados
             for (Platforms.EmuPreset e : Platforms.availableEmulators(a, spec)) {
                 if (!"retroarch".equals(e.kind)) options.add(e);
             }
-            // 2) Todos os nucleos do RetroArch detectados/disponiveis para este console
             options.addAll(RetroArchCores.presetsFor(a, spec));
 
             List<Platforms.EmuPreset> allRa = RetroArchCores.allInstalledCores(a);
             boolean hasAllRa = !allRa.isEmpty();
 
             List<String> names = new ArrayList<>();
+            final int offset;
+            if (game != null) {
+                Platforms.EmuPreset def = Platforms.resolveEmulator(a, spec);
+                names.add("PADRAO DA PLATAFORMA (" + (def != null ? def.name : "NENHUM") + ")");
+                offset = 1;
+            } else {
+                offset = 0;
+            }
             for (Platforms.EmuPreset e : options) names.add(e.name);
             if (hasAllRa) names.add("TODOS OS NUCLEOS RETROARCH (" + allRa.size() + ")...");
             names.add("OUTRO APP INSTALADO...");
 
-            Sh.main(() -> Ui.menu(a, "EMULADOR: " + spec.name, names.toArray(new String[0]), idx -> {
-                if (idx < options.size()) {
-                    Platforms.EmuPreset chosen = options.get(idx);
-                    Prefs.putString(a, "plat_emu_" + spec.id, chosen.id);
-                    Ui.toast(a, "Definido: " + chosen.name);
+            String title = game != null ? ("EMULADOR: " + game.title) : ("EMULADOR: " + spec.name);
+            Sh.main(() -> Ui.menu(a, title, names.toArray(new String[0]), idx -> {
+                if (game != null && idx == 0) {
+                    Platforms.setGameEmulator(a, game, "");
+                    Ui.toast(a, "Usando padrao da plataforma");
                     updateGamesHeader();
-                } else if (hasAllRa && idx == options.size()) {
+                    return;
+                }
+                int adj = idx - offset;
+                if (adj < options.size()) {
+                    Platforms.EmuPreset chosen = options.get(adj);
+                    saveChosenEmulator(spec, game, chosen.id, chosen.name);
+                } else if (hasAllRa && adj == options.size()) {
                     String[] raNames = new String[allRa.size()];
                     for (int i = 0; i < allRa.size(); i++) raNames[i] = allRa.get(i).name;
                     Ui.menu(a, "NUCLEOS DO RETROARCH", raNames, rIdx -> {
                         Platforms.EmuPreset chosen = allRa.get(rIdx);
-                        Prefs.putString(a, "plat_emu_" + spec.id, chosen.id);
-                        Ui.toast(a, "Definido: " + chosen.name);
-                        updateGamesHeader();
+                        saveChosenEmulator(spec, game, chosen.id, chosen.name);
                     });
                 } else {
-                    pickAnyInstalledAppAsEmulator(spec);
+                    pickAnyInstalledAppAsEmulator(spec, game);
                 }
             }));
         });
     }
 
-    private void pickAnyInstalledAppAsEmulator(Platforms.Spec spec) {
+    private void saveChosenEmulator(Platforms.Spec spec, RomStore.Game game, String id, String label) {
+        if (game != null) Platforms.setGameEmulator(a, game, id);
+        else Prefs.putString(a, "plat_emu_" + spec.id, id);
+        Ui.toast(a, "Definido: " + label);
+        updateGamesHeader();
+    }
+
+    private void pickAnyInstalledAppAsEmulator(Platforms.Spec spec, RomStore.Game game) {
         Sh.bg(() -> {
             List<Apps.Entry> installed = Apps.loadLaunchables(a);
             String[] labels = new String[installed.size()];
             for (int i = 0; i < installed.size(); i++) labels[i] = installed.get(i).label;
-            Sh.main(() -> Ui.menu(a, "ESCOLHER APP PARA " + spec.name, labels, idx -> {
+            Sh.main(() -> Ui.menu(a, "ESCOLHER APP PARA " + (game != null ? game.title : spec.name), labels, idx -> {
                 Apps.Entry e = installed.get(idx);
-                Prefs.putString(a, "plat_emu_" + spec.id, "custom:" + e.pkg());
-                Ui.toast(a, "Definido: " + e.label);
-                updateGamesHeader();
+                saveChosenEmulator(spec, game, "custom:" + e.pkg(), e.label);
             }));
         });
     }

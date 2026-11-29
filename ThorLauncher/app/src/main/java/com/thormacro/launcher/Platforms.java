@@ -115,7 +115,8 @@ public final class Platforms {
                             extraUri("pizzaboy_gb", "Pizza Boy C", "it.dbtecno.pizzaboy", "it.dbtecno.pizzaboy.MainActivity", null, "rom_uri"),
                             view("myoldboy", "My OldBoy!", "com.fastemulator.gbc", null),
                             view("skyemu_gb", "SkyEmu", "com.sky.SkyEmu", "com.sky.SkyEmu.EnhancedNativeActivity"),
-                            view("gbcemu", "GBC.emu", "com.explusalpha.GbcEmu", "com.imagine.BaseActivity")
+                            view("gbcemu", "GBC.emu", "com.explusalpha.GbcEmu", "com.imagine.BaseActivity"),
+                            view("pokedaisy_gb", "PokeDaisy", "com.pokedaisy.app", "com.pokedaisy.app.LaunchActivity")
                     }),
             new Spec("gbc", "Game Boy Color", "GBC", 10, "Nintendo - Game Boy Color",
                     new String[]{"gbc", "gb", "zip", "7z"}, new String[]{"gbc", "gameboycolor"},
@@ -127,7 +128,8 @@ public final class Platforms {
                             extraUri("pizzaboy_gbc", "Pizza Boy C", "it.dbtecno.pizzaboy", "it.dbtecno.pizzaboy.MainActivity", null, "rom_uri"),
                             view("myoldboy_gbc", "My OldBoy!", "com.fastemulator.gbc", null),
                             view("skyemu_gbc", "SkyEmu", "com.sky.SkyEmu", "com.sky.SkyEmu.EnhancedNativeActivity"),
-                            view("gbcemu_gbc", "GBC.emu", "com.explusalpha.GbcEmu", "com.imagine.BaseActivity")
+                            view("gbcemu_gbc", "GBC.emu", "com.explusalpha.GbcEmu", "com.imagine.BaseActivity"),
+                            view("pokedaisy_gbc", "PokeDaisy", "com.pokedaisy.app", "com.pokedaisy.app.LaunchActivity")
                     }),
             new Spec("gba", "Game Boy Advance", "GBA", 12, "Nintendo - Game Boy Advance",
                     new String[]{"gba", "zip", "7z"}, new String[]{"gba", "gameboyadvance"},
@@ -380,25 +382,54 @@ public final class Platforms {
         return installed;
     }
 
-    public static EmuPreset resolveEmulator(Context c, Spec spec) {
-        String saved = Prefs.getString(c, "plat_emu_" + spec.id, null);
-        if (saved != null) {
-            if (saved.startsWith("ra:")) {
-                EmuPreset ra = RetroArchCores.fromSavedId(c, saved);
-                if (ra != null) return ra;
-            }
-            if (saved.startsWith("custom:")) {
-                String pkg = saved.substring("custom:".length());
-                if (isInstalled(c, pkg)) {
-                    return view(saved, Apps.label(c, pkg), pkg, null);
-                }
-            }
-            for (EmuPreset e : spec.emulators) {
-                if (saved.equals(e.id) && isInstalled(c, e.pkg)) return e;
+    public static EmuPreset resolveById(Context c, Spec spec, String saved) {
+        if (saved == null || saved.isEmpty()) return null;
+        if (saved.startsWith("ra:")) {
+            EmuPreset ra = RetroArchCores.fromSavedId(c, saved);
+            if (ra != null) return ra;
+        }
+        if (saved.startsWith("custom:")) {
+            String pkg = saved.substring("custom:".length());
+            if (isInstalled(c, pkg)) {
+                return view(saved, Apps.label(c, pkg), pkg, null);
             }
         }
+        for (EmuPreset e : spec.emulators) {
+            if (saved.equals(e.id) && isInstalled(c, e.pkg)) return e;
+        }
+        return null;
+    }
+
+    public static EmuPreset resolveEmulator(Context c, Spec spec) {
+        String saved = Prefs.getString(c, "plat_emu_" + spec.id, null);
+        EmuPreset p = resolveById(c, spec, saved);
+        if (p != null) return p;
         List<EmuPreset> avail = availableEmulators(c, spec);
         return avail.isEmpty() ? null : avail.get(0);
+    }
+
+    public static String gameEmuPrefKey(RomStore.Game game) {
+        String id = game.path != null ? game.path : game.title;
+        return "game_emu_" + Integer.toHexString(id.hashCode());
+    }
+
+    public static boolean hasGameEmulator(Context c, RomStore.Game game) {
+        String saved = Prefs.getString(c, gameEmuPrefKey(game), "");
+        return !saved.isEmpty();
+    }
+
+    public static void setGameEmulator(Context c, RomStore.Game game, String emuId) {
+        Prefs.putString(c, gameEmuPrefKey(game), emuId == null ? "" : emuId);
+    }
+
+    /** Resolve o emulador especifico do jogo; se nao houver, usa o padrao da plataforma. */
+    public static EmuPreset resolveEmulatorForGame(Context c, Spec spec, RomStore.Game game) {
+        if (game != null) {
+            String saved = Prefs.getString(c, gameEmuPrefKey(game), "");
+            EmuPreset custom = resolveById(c, spec, saved);
+            if (custom != null) return custom;
+        }
+        return resolveEmulator(c, spec);
     }
 
     /** Gera um emblema pixelado estilo cartucho Game Boy para o carrossel de plataformas. */

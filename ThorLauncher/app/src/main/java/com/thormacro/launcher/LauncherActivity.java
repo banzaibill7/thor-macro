@@ -129,24 +129,19 @@ public class LauncherActivity extends Activity {
         nlp.topMargin = Ui.dp(this, 6);
         root.addView(notifTab.view(), nlp);
 
-        // Mini Dock inferior (bloqueado para D-pad: troca apenas por L1/R1 ou toque)
+        // Mini Dock inferior (sem caixa externa, apenas os icones lado a lado; bloqueado para D-pad)
         dockWrap = Ui.hbox(this);
         dockWrap.setGravity(Gravity.CENTER);
         dockWrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        LinearLayout dockPill = Ui.hbox(this);
-        dockPill.setBackground(Ui.box(this, Ui.C3, Ui.C0, 2));
-        int dp4 = Ui.dp(this, 4);
-        dockPill.setPadding(dp4, dp4, dp4, dp4);
         tabButtons = new ImageView[DOCK_ICONS.length];
         for (int i = 0; i < DOCK_ICONS.length; i++) {
             final int idx = i;
             ImageView btn = Ui.dockButton(this, DOCK_ICONS[i], v -> selectTab(idx));
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 38));
-            blp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
-            dockPill.addView(btn, blp);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 60), Ui.dp(this, 36));
+            blp.setMargins(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+            dockWrap.addView(btn, blp);
             tabButtons[i] = btn;
         }
-        dockWrap.addView(dockPill, Ui.lp(Ui.WRAP, Ui.WRAP));
         root.addView(dockWrap, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), this, 0, 6, 0, 0));
 
         setContentView(root);

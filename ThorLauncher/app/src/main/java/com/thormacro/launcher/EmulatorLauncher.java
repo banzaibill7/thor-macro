@@ -11,14 +11,23 @@ public final class EmulatorLauncher {
     private EmulatorLauncher() {}
 
     public static void launch(LauncherActivity a, Platforms.Spec spec, RomStore.Game game) {
-        // Jogo ja buildado no Peanuts Native (peanuts://<pkg>/<TITLE_ID>): abre direto pelo title_id!
-        if (game.path != null && game.path.startsWith("peanuts://")) {
-            launchPeanutsTitle(a, game.path);
+        Platforms.EmuPreset emu = Platforms.resolveEmulatorForGame(a, spec, game);
+        if (emu == null) {
+            // Se so existe build do Peanuts e nenhum emulador foi escolhido ainda, abre no Peanuts
+            if (game.peanutsUri != null && !game.peanutsUri.isEmpty()) {
+                launchPeanutsTitle(a, game.peanutsUri);
+                return;
+            }
+            Ui.toast(a, "Nenhum emulador selecionado para " + spec.name + ". Aperte Select > ESCOLHER EMULADOR.");
             return;
         }
-        Platforms.EmuPreset emu = Platforms.resolveEmulator(a, spec);
-        if (emu == null) {
-            Ui.toast(a, "Nenhum emulador selecionado para " + spec.name + ". Aperte Select > ESCOLHER EMULADOR.");
+        // Se o emulador escolhido (do jogo ou da plataforma) e Peanuts Native e ha build pronta, abre pelo title_id!
+        if ("peanuts".equals(emu.kind) && game.peanutsUri != null && !game.peanutsUri.isEmpty()) {
+            launchPeanutsTitle(a, game.peanutsUri);
+            return;
+        }
+        if (game.path != null && game.path.startsWith("peanuts://")) {
+            launchPeanutsTitle(a, game.path);
             return;
         }
         File file = new File(game.path);

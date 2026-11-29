@@ -95,7 +95,7 @@ final class SystemTab {
         } catch (Throwable ignored) {
         }
         about.setText("Thor Macro Launcher v" + ver + "\nTela deste launcher: display " + a.myDisplayId()
-                + "\nL1/R1: abas | LT/RT: sub-abas | X: avisos | Sel.: editar | Y: menu.");
+                + "\nB: ok | A: voltar | X: avisos | Y: menu | L1/R1: dock | LT/RT: sub-abas | Sel.: editar.");
     }
 
     private void power(String question, String cmd) {
