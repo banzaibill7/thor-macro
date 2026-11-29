@@ -26,50 +26,66 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Aba APPS: 2 sub-abas — EMULADORES (principal, em formato Carrossel) e TODOS (grade leve com RecyclerView).
+ * Aba APPS: 3 sub-abas (trocadas apenas por LT/RT ou toque, nunca pelo D-pad):
+ * - EMULADORES (principal, Carrossel)
+ * - ANDROID GAMES (Carrossel)
+ * - TODOS (grade)
+ * Apertar SELECT abre o editor da sub-aba atual (EMULADORES ou ANDROID GAMES).
  */
 final class AppsTab implements LauncherActivity.Tab {
-    private static final int MODE_EMULATORS = 0;
-    private static final int MODE_ALL = 1;
+    static final int MODE_EMULATORS = 0;
+    static final int MODE_ANDROID_GAMES = 1;
+    static final int MODE_ALL = 2;
+    private static final int MODE_COUNT = 3;
 
     private final LauncherActivity a;
     private final LinearLayout root;
-    private final TextView emuBtn, allBtn;
+    private final TextView[] modeBtns = new TextView[MODE_COUNT];
 
-    // Sub-aba EMULADORES (carrossel)
-    private final LinearLayout emuPane;
+    // Carrossel (usado em EMULADORES e ANDROID GAMES)
+    private final LinearLayout carouselPane;
     private final RecyclerView carousel;
     private final LinearLayoutManager carouselLm;
-    private final LinearSnapHelper snapHelper;
     private final CarouselAdapter carouselAdapter = new CarouselAdapter();
     private final LinearLayout emptyBox;
+    private final TextView emptyTxt;
     private final TextView counter;
-    private final LinearLayout navBar;
+    private final TextView legend;
+    private final TextView prevB, nextB;
     private int cardWidthPx;
     private int centeredPos = 0;
+    private final int[] savedPos = {0, 0};
 
-    // Sub-aba TODOS (grade)
+    // Grade (usada em TODOS)
     private final RecyclerView grid;
     private final GridAdapter gridAdapter = new GridAdapter();
 
     private List<Apps.Entry> all = new ArrayList<>();
     private final List<Apps.Entry> emulators = new ArrayList<>();
+    private final List<Apps.Entry> androidGames = new ArrayList<>();
+    private List<Apps.Entry> carouselItems = emulators;
     private int mode = MODE_EMULATORS;
 
     AppsTab(LauncherActivity a) {
         this.a = a;
         root = Ui.vbox(a);
 
-        // Barra com apenas 2 sub-abas: EMULADORES (principal) e TODOS
+        // Barra das 3 sub-abas (bloqueada para D-pad: apenas LT/RT ou toque)
         LinearLayout subTabs = Ui.hbox(a);
-        emuBtn = Ui.button(a, "EMULADORES", v -> setMode(MODE_EMULATORS));
-        emuBtn.setTextSize(8);
-        emuBtn.setPadding(Ui.dp(a, 6), Ui.dp(a, 9), Ui.dp(a, 6), Ui.dp(a, 9));
-        allBtn = Ui.button(a, "TODOS", v -> setMode(MODE_ALL));
-        allBtn.setTextSize(8);
-        allBtn.setPadding(Ui.dp(a, 6), Ui.dp(a, 9), Ui.dp(a, 6), Ui.dp(a, 9));
-        subTabs.addView(emuBtn, Ui.margins(Ui.lpw(1), a, 0, 0, 3, 0));
-        subTabs.addView(allBtn, Ui.margins(Ui.lpw(1), a, 3, 0, 0, 0));
+        subTabs.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        String[] labels = {"EMULADORES", "ANDROID GAMES", "TODOS"};
+        for (int i = 0; i < MODE_COUNT; i++) {
+            final int idx = i;
+            TextView b = Ui.button(a, labels[i], v -> setMode(idx));
+            b.setTextSize(7);
+            b.setSingleLine(true);
+            b.setEllipsize(TextUtils.TruncateAt.END);
+            b.setPadding(Ui.dp(a, 4), Ui.dp(a, 9), Ui.dp(a, 4), Ui.dp(a, 9));
+            b.setFocusable(false);
+            b.setFocusableInTouchMode(false);
+            subTabs.addView(b, Ui.margins(Ui.lpw(1), a, 2, 0, 2, 0));
+            modeBtns[i] = b;
+        }
         root.addView(subTabs, Ui.lp(Ui.MATCH, Ui.WRAP));
 
         FrameLayout holder = new FrameLayout(a);
@@ -77,10 +93,10 @@ final class AppsTab implements LauncherActivity.Tab {
         hlp.topMargin = Ui.dp(a, 6);
         root.addView(holder, hlp);
 
-        // ---------------- EMULADORES (Carrossel) ----------------
-        emuPane = Ui.vbox(a);
-        emuPane.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
-        emuPane.setPadding(Ui.dp(a, 6), Ui.dp(a, 8), Ui.dp(a, 6), Ui.dp(a, 8));
+        // ---------------- CARROSSEL (EMULADORES / ANDROID GAMES) ----------------
+        carouselPane = Ui.vbox(a);
+        carouselPane.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
+        carouselPane.setPadding(Ui.dp(a, 6), Ui.dp(a, 8), Ui.dp(a, 6), Ui.dp(a, 8));
 
         cardWidthPx = Ui.dp(a, 188);
         carousel = new RecyclerView(a);
@@ -93,10 +109,8 @@ final class AppsTab implements LauncherActivity.Tab {
         carousel.setHasFixedSize(true);
         carousel.setItemViewCacheSize(10);
 
-        snapHelper = new LinearSnapHelper();
-        snapHelper.attachToRecyclerView(carousel);
+        new LinearSnapHelper().attachToRecyclerView(carousel);
 
-        // Centraliza o primeiro e ultimo card ajustando o padding lateral pela largura real do RecyclerView
         carousel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
             int w = r - l;
             if (w > cardWidthPx) {
@@ -126,39 +140,49 @@ final class AppsTab implements LauncherActivity.Tab {
 
         emptyBox = Ui.vbox(a);
         emptyBox.setGravity(Gravity.CENTER);
+        emptyBox.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        emptyBox.setOnClickListener(v -> openCurrentPicker());
         int ep = Ui.dp(a, 16);
         emptyBox.setPadding(ep, ep, ep, ep);
-        TextView emptyTxt = Ui.text(a,
-                "NENHUM EMULADOR MARCADO.\n\nToque abaixo para escolher ou segure um app na aba TODOS.",
-                8, Ui.C0);
+        emptyTxt = Ui.text(a, "", 8, Ui.C0);
         emptyTxt.setGravity(Gravity.CENTER);
-        emptyBox.addView(emptyTxt, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 14));
-        emptyBox.addView(Ui.button(a, "ESCOLHER EMULADORES", v -> showEmulatorPicker()),
-                Ui.lp(Ui.WRAP, Ui.WRAP));
+        emptyBox.addView(emptyTxt, Ui.lp(Ui.MATCH, Ui.WRAP));
         emuBody.addView(emptyBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        emuPane.addView(emuBody, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
+        carouselPane.addView(emuBody, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
 
-        // Barra inferior do carrossel: <  1 / 5  >  [EDITAR]
-        navBar = Ui.hbox(a);
+        // Barra inferior (nao selecionavel pelo D-pad): <  1 / N  >  Sel.: Edit
+        LinearLayout navBar = Ui.hbox(a);
         navBar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView prevB = Ui.button(a, "\u25C0", v -> stepCarousel(-1));
-        prevB.setPadding(Ui.dp(a, 16), Ui.dp(a, 8), Ui.dp(a, 16), Ui.dp(a, 8));
-        counter = Ui.text(a, "0 / 0", 9, Ui.C0);
+        navBar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+
+        prevB = Ui.button(a, "\u25C0", v -> stepCarousel(-1));
+        prevB.setPadding(Ui.dp(a, 14), Ui.dp(a, 7), Ui.dp(a, 14), Ui.dp(a, 7));
+        prevB.setFocusable(false);
+        prevB.setFocusableInTouchMode(false);
+
+        counter = Ui.text(a, "", 8, Ui.C0);
         counter.setGravity(Gravity.CENTER);
-        TextView nextB = Ui.button(a, "\u25B6", v -> stepCarousel(1));
-        nextB.setPadding(Ui.dp(a, 16), Ui.dp(a, 8), Ui.dp(a, 16), Ui.dp(a, 8));
-        TextView editB = Ui.button(a, "EDITAR", v -> showEmulatorPicker());
-        editB.setTextSize(8);
-        editB.setPadding(Ui.dp(a, 10), Ui.dp(a, 8), Ui.dp(a, 10), Ui.dp(a, 8));
 
-        navBar.addView(prevB, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 0, 0, 6, 0));
+        nextB = Ui.button(a, "\u25B6", v -> stepCarousel(1));
+        nextB.setPadding(Ui.dp(a, 14), Ui.dp(a, 7), Ui.dp(a, 14), Ui.dp(a, 7));
+        nextB.setFocusable(false);
+        nextB.setFocusableInTouchMode(false);
+
+        legend = Ui.text(a, "Sel.: Edit", 8, Ui.C1);
+        legend.setPadding(Ui.dp(a, 8), Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6));
+        legend.setFocusable(false);
+        legend.setFocusableInTouchMode(false);
+        legend.setClickable(true);
+        legend.setOnClickListener(v -> openCurrentPicker());
+
+        navBar.addView(prevB, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 0, 0, 4, 0));
         navBar.addView(counter, Ui.lpw(1));
-        navBar.addView(nextB, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 6, 0, 8, 0));
-        navBar.addView(editB, Ui.lp(Ui.WRAP, Ui.WRAP));
-        emuPane.addView(navBar, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 6, 0, 0));
+        navBar.addView(nextB, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 4, 0, 6, 0));
+        navBar.addView(legend, Ui.lp(Ui.WRAP, Ui.WRAP));
+        carouselPane.addView(navBar, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 6, 0, 0));
 
-        holder.addView(emuPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        holder.addView(carouselPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         // ---------------- TODOS (Grade RecyclerView) ----------------
         grid = new RecyclerView(a);
@@ -188,9 +212,7 @@ final class AppsTab implements LauncherActivity.Tab {
 
     @Override
     public void onShow() {
-        if (mode == MODE_EMULATORS) {
-            carousel.post(this::updateCarouselVisuals);
-        }
+        focusActiveContent();
     }
 
     @Override
@@ -205,14 +227,60 @@ final class AppsTab implements LauncherActivity.Tab {
         setMode(MODE_EMULATORS);
     }
 
+    void stepMode(int delta) {
+        int next = (mode + delta) % MODE_COUNT;
+        if (next < 0) next += MODE_COUNT;
+        setMode(next);
+    }
+
+    /** Chamado ao apertar SELECT na aba Apps. */
+    boolean openCurrentPicker() {
+        if (mode == MODE_EMULATORS) {
+            showPicker(true);
+            return true;
+        }
+        if (mode == MODE_ANDROID_GAMES) {
+            showPicker(false);
+            return true;
+        }
+        return false;
+    }
+
     private void setMode(int m) {
+        if (mode == MODE_EMULATORS || mode == MODE_ANDROID_GAMES) {
+            savedPos[mode] = centeredPos;
+        }
         mode = m;
-        emuBtn.setSelected(m == MODE_EMULATORS);
-        allBtn.setSelected(m == MODE_ALL);
-        emuPane.setVisibility(m == MODE_EMULATORS ? View.VISIBLE : View.GONE);
-        grid.setVisibility(m == MODE_ALL ? View.VISIBLE : View.GONE);
-        if (m == MODE_EMULATORS) {
-            carousel.post(this::updateCarouselVisuals);
+        for (int i = 0; i < MODE_COUNT; i++) {
+            modeBtns[i].setSelected(i == m);
+        }
+        boolean isCarousel = (m == MODE_EMULATORS || m == MODE_ANDROID_GAMES);
+        carouselPane.setVisibility(isCarousel ? View.VISIBLE : View.GONE);
+        grid.setVisibility(isCarousel ? View.GONE : View.VISIBLE);
+        if (isCarousel) {
+            carouselItems = (m == MODE_EMULATORS) ? emulators : androidGames;
+            centeredPos = savedPos[m];
+            syncCarouselState();
+        }
+        focusActiveContent();
+    }
+
+    private void focusActiveContent() {
+        if (mode == MODE_ALL) {
+            grid.post(() -> {
+                if (!grid.isInTouchMode() && grid.getChildCount() > 0) {
+                    grid.getChildAt(0).requestFocus();
+                }
+            });
+        } else {
+            carousel.post(() -> {
+                updateCarouselVisuals();
+                if (!carousel.isInTouchMode() && !carouselItems.isEmpty()) {
+                    RecyclerView.ViewHolder vh = carousel.findViewHolderForAdapterPosition(centeredPos);
+                    if (vh != null) vh.itemView.requestFocus();
+                    else if (carousel.getChildCount() > 0) carousel.getChildAt(0).requestFocus();
+                }
+            });
         }
     }
 
@@ -228,19 +296,34 @@ final class AppsTab implements LauncherActivity.Tab {
 
     private void refreshLists() {
         Set<String> emuKeys = Prefs.emulators(a);
+        Set<String> gameKeys = Prefs.androidGames(a);
         emulators.clear();
+        androidGames.clear();
         for (Apps.Entry e : all) {
             if (emuKeys.contains(e.key())) emulators.add(e);
+            if (gameKeys.contains(e.key())) androidGames.add(e);
         }
         gridAdapter.notifyDataSetChanged();
-        carouselAdapter.notifyDataSetChanged();
+        if (mode == MODE_EMULATORS || mode == MODE_ANDROID_GAMES) {
+            carouselItems = (mode == MODE_EMULATORS) ? emulators : androidGames;
+            syncCarouselState();
+        }
+    }
 
-        boolean empty = emulators.isEmpty();
+    private void syncCarouselState() {
+        carouselAdapter.notifyDataSetChanged();
+        boolean empty = carouselItems.isEmpty();
         emptyBox.setVisibility(empty ? View.VISIBLE : View.GONE);
         carousel.setVisibility(empty ? View.GONE : View.VISIBLE);
-        navBar.setVisibility(empty ? View.GONE : View.VISIBLE);
-        if (!empty) {
-            if (centeredPos >= emulators.size()) centeredPos = emulators.size() - 1;
+        prevB.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
+        nextB.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
+        if (empty) {
+            counter.setText("");
+            emptyTxt.setText(mode == MODE_EMULATORS
+                    ? "NENHUM EMULADOR MARCADO.\n\nAperte SELECT para editar."
+                    : "NENHUM ANDROID GAME MARCADO.\n\nAperte SELECT para editar.");
+        } else {
+            if (centeredPos >= carouselItems.size()) centeredPos = carouselItems.size() - 1;
             if (centeredPos < 0) centeredPos = 0;
             carousel.post(() -> {
                 carouselLm.scrollToPositionWithOffset(centeredPos, 0);
@@ -250,15 +333,15 @@ final class AppsTab implements LauncherActivity.Tab {
     }
 
     private void stepCarousel(int delta) {
-        if (emulators.isEmpty()) return;
-        int next = Math.max(0, Math.min(emulators.size() - 1, centeredPos + delta));
+        if (carouselItems.isEmpty()) return;
+        int next = Math.max(0, Math.min(carouselItems.size() - 1, centeredPos + delta));
         if (next != centeredPos) {
             carousel.smoothScrollToPosition(next);
         }
     }
 
     private void updateCarouselVisuals() {
-        if (emulators.isEmpty() || carousel.getWidth() == 0) return;
+        if (carouselItems.isEmpty() || carousel.getWidth() == 0) return;
         int centerX = carousel.getWidth() / 2;
         int bestPos = centeredPos;
         float bestDist = Float.MAX_VALUE;
@@ -278,14 +361,19 @@ final class AppsTab implements LauncherActivity.Tab {
             }
         }
         centeredPos = bestPos;
-        counter.setText((centeredPos + 1) + " / " + emulators.size());
+        if (mode == MODE_EMULATORS || mode == MODE_ANDROID_GAMES) {
+            savedPos[mode] = centeredPos;
+        }
+        counter.setText((centeredPos + 1) + " / " + carouselItems.size());
     }
 
     private void showMenu(Apps.Entry e) {
         boolean isEmu = Prefs.isEmulator(a, e.key());
+        boolean isGame = Prefs.isAndroidGame(a, e.key());
         String[] items = {
                 "ABRIR",
                 isEmu ? "REMOVER DE EMULADORES" : "MARCAR COMO EMULADOR",
+                isGame ? "REMOVER DE ANDROID GAMES" : "MARCAR COMO ANDROID GAME",
                 "FECHAR APP",
                 "INFO DO APP",
                 "DESINSTALAR"
@@ -300,12 +388,16 @@ final class AppsTab implements LauncherActivity.Tab {
                     refreshLists();
                     break;
                 case 2:
-                    a.forceStop(e.pkg());
+                    Prefs.toggleAndroidGame(a, e.key());
+                    refreshLists();
                     break;
                 case 3:
-                    a.openAppInfo(e.pkg());
+                    a.forceStop(e.pkg());
                     break;
                 case 4:
+                    a.openAppInfo(e.pkg());
+                    break;
+                case 5:
                     a.uninstall(e.pkg());
                     break;
                 default:
@@ -314,15 +406,15 @@ final class AppsTab implements LauncherActivity.Tab {
         });
     }
 
-    /** Dialogo rapido para marcar/desmarcar varios emuladores de uma vez. */
-    private void showEmulatorPicker() {
-        Set<String> selected = Prefs.emulators(a);
+    /** Dialogo para marcar/desmarcar varios apps na aba Emuladores ou Android Games. */
+    private void showPicker(boolean forEmulators) {
+        Set<String> selected = forEmulators ? Prefs.emulators(a) : Prefs.androidGames(a);
         LinearLayout panel = Ui.vbox(a);
         panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 3));
         int pad = Ui.dp(a, 12);
         panel.setPadding(pad, pad, pad, pad);
 
-        panel.addView(Ui.text(a, "ESCOLHER EMULADORES", 10, Ui.C0),
+        panel.addView(Ui.text(a, forEmulators ? "EDITAR EMULADORES" : "EDITAR ANDROID GAMES", 10, Ui.C0),
                 Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 8));
 
         ScrollView sv = new ScrollView(a);
@@ -364,7 +456,8 @@ final class AppsTab implements LauncherActivity.Tab {
         LinearLayout row = Ui.hbox(a);
         TextView cancel = Ui.button(a, "CANCELAR", v -> d.dismiss());
         TextView save = Ui.button(a, "SALVAR", v -> {
-            Prefs.setEmulators(a, selected);
+            if (forEmulators) Prefs.setEmulators(a, selected);
+            else Prefs.setAndroidGames(a, selected);
             d.dismiss();
             refreshLists();
         });
@@ -372,9 +465,10 @@ final class AppsTab implements LauncherActivity.Tab {
         row.addView(save, Ui.margins(Ui.lpw(1), a, 4, 0, 0, 0));
         panel.addView(row, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 8, 0, 0));
         d.show();
+        if (list.getChildCount() > 0) list.getChildAt(0).requestFocus();
     }
 
-    // ---------------- Adapter do Carrossel (EMULADORES) ----------------
+    // ---------------- Adapter do Carrossel ----------------
 
     private static final class CarouselVH extends RecyclerView.ViewHolder {
         final ImageView icon;
@@ -420,28 +514,36 @@ final class AppsTab implements LauncherActivity.Tab {
 
         @Override
         public void onBindViewHolder(@NonNull CarouselVH h, int pos) {
-            Apps.Entry e = emulators.get(pos);
+            Apps.Entry e = carouselItems.get(pos);
             h.icon.setImageBitmap(e.icon);
             h.label.setText(e.label);
+            h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
+                if (hasFocus) {
+                    int p = h.getBindingAdapterPosition();
+                    if (p != RecyclerView.NO_POSITION) {
+                        carousel.smoothScrollToPosition(p);
+                    }
+                }
+            });
             h.itemView.setOnClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
                 if (p == RecyclerView.NO_POSITION) return;
-                if (p != centeredPos) {
+                if (p != centeredPos && v.isInTouchMode()) {
                     carousel.smoothScrollToPosition(p);
                 } else {
-                    a.launchApp(emulators.get(p).cn);
+                    a.launchApp(carouselItems.get(p).cn);
                 }
             });
             h.itemView.setOnLongClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
-                if (p != RecyclerView.NO_POSITION) showMenu(emulators.get(p));
+                if (p != RecyclerView.NO_POSITION) showMenu(carouselItems.get(p));
                 return true;
             });
             h.itemView.setOnKeyListener((v, keyCode, ev) -> {
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_X || keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                     if (ev.getAction() == KeyEvent.ACTION_UP) {
                         int p = h.getBindingAdapterPosition();
-                        if (p != RecyclerView.NO_POSITION) showMenu(emulators.get(p));
+                        if (p != RecyclerView.NO_POSITION) showMenu(carouselItems.get(p));
                     }
                     return true;
                 }
@@ -451,7 +553,7 @@ final class AppsTab implements LauncherActivity.Tab {
 
         @Override
         public int getItemCount() {
-            return emulators.size();
+            return carouselItems.size();
         }
     }
 

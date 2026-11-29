@@ -107,7 +107,7 @@ final class SystemTab implements LauncherActivity.Tab {
         } catch (Throwable ignored) {
         }
         about.setText("Thor Macro Launcher v" + ver + "\nTela deste launcher: display " + a.myDisplayId()
-                + "\nL1/R1 trocam de aba. X/Y abre o menu de um app.");
+                + "\nL1/R1: abas | LT/RT: sub-abas | Select: editar | X/Y: menu do app.");
     }
 
     private void power(String question, String cmd) {

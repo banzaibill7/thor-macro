@@ -36,6 +36,24 @@ public final class Prefs {
         sp(c).edit().putStringSet("emulators", new HashSet<>(keys)).apply();
     }
 
+    public static Set<String> androidGames(Context c) {
+        return new HashSet<>(sp(c).getStringSet("android_games", new HashSet<>()));
+    }
+
+    public static boolean isAndroidGame(Context c, String key) {
+        return androidGames(c).contains(key);
+    }
+
+    public static void toggleAndroidGame(Context c, String key) {
+        Set<String> s = androidGames(c);
+        if (!s.remove(key)) s.add(key);
+        sp(c).edit().putStringSet("android_games", s).apply();
+    }
+
+    public static void setAndroidGames(Context c, Set<String> keys) {
+        sp(c).edit().putStringSet("android_games", new HashSet<>(keys)).apply();
+    }
+
     public static boolean getBool(Context c, String k, boolean def) {
         return sp(c).getBoolean(k, def);
     }

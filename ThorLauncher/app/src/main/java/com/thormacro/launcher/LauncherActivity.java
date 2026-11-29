@@ -16,10 +16,14 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Display;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -55,6 +59,8 @@ public class LauncherActivity extends Activity {
     private int current = -1;
     private TextView clock, battery, wifi, shizuku;
     private boolean created;
+    private boolean ltDown, rtDown;
+    private long lastLtMs, lastRtMs;
 
     private final Shizuku.OnBinderReceivedListener binderListener = this::onShizukuChanged;
     private final Shizuku.OnBinderDeadListener deadListener = this::onShizukuChanged;
@@ -101,8 +107,9 @@ public class LauncherActivity extends Activity {
         clock = statusText(bar);
         root.addView(bar, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        // Abas
+        // Abas principais (bloqueadas para D-pad: troca apenas por L1/R1 ou toque)
         LinearLayout tabRow = Ui.hbox(this);
+        tabRow.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         tabButtons = new TextView[TAB_NAMES.length];
         for (int i = 0; i < TAB_NAMES.length; i++) {
             final int idx = i;
@@ -110,6 +117,8 @@ public class LauncherActivity extends Activity {
             t.setTextSize(7);
             t.setSingleLine(true);
             t.setPadding(Ui.dp(this, 2), Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 10));
+            t.setFocusable(false);
+            t.setFocusableInTouchMode(false);
             tabRow.addView(t, Ui.margins(Ui.lpw(1), this, 2, 0, 2, 0));
             tabButtons[i] = t;
         }
@@ -244,7 +253,7 @@ public class LauncherActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        if (created && e.getAction() == KeyEvent.ACTION_DOWN) {
+        if (created && e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
             int k = e.getKeyCode();
             if (k == KeyEvent.KEYCODE_BUTTON_L1) {
                 selectTab(current - 1);
@@ -254,8 +263,59 @@ public class LauncherActivity extends Activity {
                 selectTab(current + 1);
                 return true;
             }
+            if (current == TAB_APPS && appsTab != null) {
+                if (k == KeyEvent.KEYCODE_BUTTON_L2) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastLtMs > 220) {
+                        lastLtMs = now;
+                        appsTab.stepMode(-1);
+                    }
+                    return true;
+                }
+                if (k == KeyEvent.KEYCODE_BUTTON_R2) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastRtMs > 220) {
+                        lastRtMs = now;
+                        appsTab.stepMode(1);
+                    }
+                    return true;
+                }
+                if (k == KeyEvent.KEYCODE_BUTTON_SELECT) {
+                    if (appsTab.openCurrentPicker()) return true;
+                }
+            }
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        if (created && current == TAB_APPS && appsTab != null
+                && (ev.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                && ev.getAction() == MotionEvent.ACTION_MOVE) {
+            float lt = Math.max(ev.getAxisValue(MotionEvent.AXIS_LTRIGGER), ev.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float rt = Math.max(ev.getAxisValue(MotionEvent.AXIS_RTRIGGER), ev.getAxisValue(MotionEvent.AXIS_GAS));
+            long now = SystemClock.uptimeMillis();
+            if (lt > 0.55f && !ltDown) {
+                ltDown = true;
+                if (now - lastLtMs > 220) {
+                    lastLtMs = now;
+                    appsTab.stepMode(-1);
+                }
+            } else if (lt < 0.25f) {
+                ltDown = false;
+            }
+            if (rt > 0.55f && !rtDown) {
+                rtDown = true;
+                if (now - lastRtMs > 220) {
+                    lastRtMs = now;
+                    appsTab.stepMode(1);
+                }
+            } else if (rt < 0.25f) {
+                rtDown = false;
+            }
+        }
+        return super.dispatchGenericMotionEvent(ev);
     }
 
     // ------------------------------------------------------------------ abas e status
