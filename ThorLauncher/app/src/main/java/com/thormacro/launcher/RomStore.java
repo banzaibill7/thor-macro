@@ -55,12 +55,39 @@ public final class RomStore {
                 .edit().putStringSet("plat_enabled", new HashSet<>(ids)).apply();
     }
 
-    public static String folderFor(Context c, String platId) {
-        return Prefs.getString(c, "plat_dir_" + platId, "");
+    public static List<String> foldersFor(Context c, String platId) {
+        Set<String> set = new HashSet<>(c.getApplicationContext()
+                .getSharedPreferences("thor", Context.MODE_PRIVATE)
+                .getStringSet("plat_dirs_" + platId, new HashSet<>()));
+        // Migra configuracao antiga (pasta unica) se existir
+        String legacy = Prefs.getString(c, "plat_dir_" + platId, "");
+        if (!legacy.isEmpty()) set.add(legacy);
+        List<String> out = new ArrayList<>(set);
+        Collections.sort(out);
+        return out;
     }
 
-    public static void setFolderFor(Context c, String platId, String path) {
-        Prefs.putString(c, "plat_dir_" + platId, path == null ? "" : path);
+    public static void addFolderFor(Context c, String platId, String path) {
+        if (path == null || path.isEmpty()) return;
+        Set<String> set = new HashSet<>(foldersFor(c, platId));
+        set.add(path);
+        c.getApplicationContext()
+                .getSharedPreferences("thor", Context.MODE_PRIVATE)
+                .edit()
+                .putStringSet("plat_dirs_" + platId, set)
+                .remove("plat_dir_" + platId)
+                .apply();
+    }
+
+    public static void removeFolderFor(Context c, String platId, String path) {
+        Set<String> set = new HashSet<>(foldersFor(c, platId));
+        set.remove(path);
+        c.getApplicationContext()
+                .getSharedPreferences("thor", Context.MODE_PRIVATE)
+                .edit()
+                .putStringSet("plat_dirs_" + platId, set)
+                .remove("plat_dir_" + platId)
+                .apply();
     }
 
     public static File coversDir(Context c, String platId) {
@@ -125,21 +152,28 @@ public final class RomStore {
         }
     }
 
-    /** Escaneia a pasta da plataforma (ate 2 niveis), preservando metadados/capas ja baixados. */
+    /** Escaneia todas as pastas configuradas da plataforma (interno e/ou microSD). */
     public static List<Game> scan(Context c, Platforms.Spec spec) {
-        String dirPath = folderFor(c, spec.id);
-        if (dirPath.isEmpty()) {
+        List<String> dirs = foldersFor(c, spec.id);
+        if (dirs.isEmpty()) {
             saveCached(c, spec.id, Collections.emptyList());
             return new ArrayList<>();
         }
-        File root = new File(dirPath);
-        if (!root.exists() || !root.isDirectory()) return loadCached(c, spec.id);
 
         Map<String, Game> prev = new HashMap<>();
         for (Game g : loadCached(c, spec.id)) prev.put(g.path, g);
 
         List<File> found = new ArrayList<>();
-        collect(root, spec, 0, found);
+        Map<File, File> fileRootMap = new HashMap<>();
+        for (String dirPath : dirs) {
+            File root = new File(dirPath);
+            if (!root.exists() || !root.isDirectory()) continue;
+            int before = found.size();
+            collect(root, spec, 0, found);
+            for (int i = before; i < found.size(); i++) {
+                fileRootMap.put(found.get(i), root);
+            }
+        }
 
         // Se houver .cue ou .m3u na mesma pasta, oculta os .bin/.img para nao duplicar faixas
         Set<File> dirsWithCue = new HashSet<>();
@@ -148,21 +182,24 @@ public final class RomStore {
             if (low.endsWith(".cue") || low.endsWith(".m3u")) dirsWithCue.add(f.getParentFile());
         }
 
+        Set<String> seenPaths = new HashSet<>();
         List<Game> result = new ArrayList<>();
         for (File f : found) {
+            String abs = f.getAbsolutePath();
+            if (!seenPaths.add(abs)) continue;
             String low = f.getName().toLowerCase(Locale.ROOT);
             if ((low.endsWith(".bin") || low.endsWith(".img")) && dirsWithCue.contains(f.getParentFile())) {
                 continue;
             }
-            Game g = prev.get(f.getAbsolutePath());
+            Game g = prev.get(abs);
             if (g == null) {
                 g = new Game();
-                g.path = f.getAbsolutePath();
+                g.path = abs;
                 g.fileName = f.getName();
                 g.title = g.cleanName();
             }
             if (g.coverPath.isEmpty() || !new File(g.coverPath).exists()) {
-                g.coverPath = findLocalCover(root, f);
+                g.coverPath = findLocalCover(fileRootMap.get(f), f);
             }
             result.add(g);
         }
@@ -225,7 +262,7 @@ public final class RomStore {
             for (Platforms.Spec spec : Platforms.ALL) {
                 for (String hint : spec.folderHints) {
                     if (low.equals(hint)) {
-                        setFolderFor(c, spec.id, d.getAbsolutePath());
+                        addFolderFor(c, spec.id, d.getAbsolutePath());
                         enabled.add(spec.id);
                         matched++;
                         break;

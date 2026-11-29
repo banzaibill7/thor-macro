@@ -6,14 +6,14 @@ import android.net.Uri;
 
 import java.io.File;
 
-/** Inicia ROMs diretamente no emulador configurado, na tela de baixo do Thor. */
+/** Inicia ROMs diretamente no emulador configurado (usando os intents do NeoStation), na tela de baixo. */
 public final class EmulatorLauncher {
     private EmulatorLauncher() {}
 
     public static void launch(LauncherActivity a, Platforms.Spec spec, RomStore.Game game) {
         Platforms.EmuPreset emu = Platforms.resolveEmulator(a, spec);
         if (emu == null) {
-            Ui.toast(a, "Nenhum emulador instalado para " + spec.name + ". Instale um ou escolha em Select.");
+            Ui.toast(a, "Nenhum emulador selecionado para " + spec.name + ". Aperte Select > ESCOLHER EMULADOR.");
             return;
         }
         File file = new File(game.path);
@@ -23,8 +23,10 @@ public final class EmulatorLauncher {
         }
 
         Uri contentUri = RomProvider.uriFor(a, file);
-        Intent intent = buildIntent(a, emu, file, contentUri);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent intent = buildIntent(emu, file, contentUri);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
             a.grantUriPermission(emu.pkg, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Throwable ignored) {
@@ -33,7 +35,7 @@ public final class EmulatorLauncher {
         try {
             a.startOn(intent, a.myDisplayId());
         } catch (Throwable t) {
-            // Fallback: abre via ACTION_VIEW generico no pacote do emulador
+            // Fallback: ACTION_VIEW generico no pacote do emulador
             try {
                 Intent fb = new Intent(Intent.ACTION_VIEW)
                         .setDataAndType(contentUri, "application/octet-stream")
@@ -46,68 +48,49 @@ public final class EmulatorLauncher {
         }
     }
 
-    private static Intent buildIntent(LauncherActivity a, Platforms.EmuPreset emu, File file, Uri contentUri) {
-        Intent i;
+    private static Intent buildIntent(Platforms.EmuPreset emu, File file, Uri contentUri) {
         String path = file.getAbsolutePath();
+        String act = emu.action != null ? emu.action : Intent.ACTION_VIEW;
+        Intent i = new Intent(act);
+        if (emu.activity != null) {
+            i.setComponent(new ComponentName(emu.pkg, emu.activity));
+        } else {
+            i.setPackage(emu.pkg);
+        }
+
         switch (emu.kind) {
             case "retroarch": {
-                i = new Intent(Intent.ACTION_MAIN);
-                i.setComponent(new ComponentName(emu.pkg, emu.activity));
+                i.setAction(Intent.ACTION_MAIN);
                 i.putExtra("ROM", path);
                 i.putExtra("LIBRETRO", "/data/data/" + emu.pkg + "/cores/" + emu.core);
                 i.putExtra("CONFIGFILE", "/storage/emulated/0/Android/data/" + emu.pkg + "/files/retroarch.cfg");
                 i.putExtra("QUITFOCUS", true);
                 return i;
             }
-            case "dolphin": {
-                i = new Intent(Intent.ACTION_MAIN);
-                i.setComponent(new ComponentName(emu.pkg, emu.activity));
-                i.putExtra("AutoStartFile", contentUri.toString());
+            case "duckstation": {
+                i.putExtra("bootPath", path);
+                i.putExtra("resumeState", false);
+                i.setData(contentUri);
                 return i;
             }
-            case "duckstation":
             case "nethersx2": {
-                i = new Intent(Intent.ACTION_MAIN);
-                i.setComponent(new ComponentName(emu.pkg, emu.activity));
                 i.putExtra("bootPath", path);
                 i.setData(contentUri);
                 return i;
             }
-            case "citra": {
-                i = new Intent(Intent.ACTION_VIEW);
-                i.setComponent(new ComponentName(emu.pkg, emu.activity));
-                i.setData(contentUri);
-                i.putExtra("GamePath", path);
+            case "extra_path": {
+                if (emu.extraKey != null) i.putExtra(emu.extraKey, path);
                 return i;
             }
-            case "melonds": {
-                i = new Intent(Intent.ACTION_VIEW);
-                i.setComponent(new ComponentName(emu.pkg, emu.activity));
-                i.putExtra("PATH", path);
+            case "extra_uri": {
+                if (emu.extraKey != null) i.putExtra(emu.extraKey, contentUri.toString());
                 i.setData(contentUri);
                 return i;
             }
-            case "drastic": {
-                i = new Intent(Intent.ACTION_MAIN);
-                i.setComponent(new ComponentName(emu.pkg, emu.activity));
-                i.putExtra("GAMEPATH", path);
-                return i;
-            }
-            case "m64plus": {
-                i = new Intent(Intent.ACTION_VIEW);
-                i.setComponent(new ComponentName(emu.pkg, emu.activity));
-                i.setData(contentUri);
-                i.putExtra("romPath", path);
-                return i;
-            }
+            case "nfc":
+            case "view":
             default: {
-                i = new Intent(Intent.ACTION_VIEW);
-                if (emu.activity != null) {
-                    i.setComponent(new ComponentName(emu.pkg, emu.activity));
-                } else {
-                    i.setPackage(emu.pkg);
-                }
-                i.setDataAndType(contentUri, "application/octet-stream");
+                i.setData(contentUri);
                 return i;
             }
         }

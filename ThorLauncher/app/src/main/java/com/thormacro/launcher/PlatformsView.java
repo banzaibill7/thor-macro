@@ -398,7 +398,7 @@ final class PlatformsView {
     private void loadPlatformGames(Platforms.Spec spec, boolean forceScan) {
         Sh.bg(() -> {
             List<RomStore.Game> list = forceScan ? RomStore.scan(a, spec) : RomStore.loadCached(a, spec.id);
-            if (!forceScan && list.isEmpty() && !RomStore.folderFor(a, spec.id).isEmpty()) {
+            if (!forceScan && list.isEmpty() && !RomStore.foldersFor(a, spec.id).isEmpty()) {
                 list = RomStore.scan(a, spec);
             }
             final List<RomStore.Game> finalList = list;
@@ -411,10 +411,11 @@ final class PlatformsView {
                 updateGamesHeader();
                 if (games.isEmpty()) {
                     showGameDetail(null);
-                    String dir = RomStore.folderFor(a, spec.id);
-                    descView.setText(dir.isEmpty()
-                            ? "Nenhuma pasta configurada.\n\nAperte SELECT para escolher a pasta de ROMs."
-                            : "Nenhuma ROM encontrada em:\n" + dir + "\n\nVerifique a pasta ou aperte SELECT > ESCANEAR ROMS.");
+                    List<String> dirs = RomStore.foldersFor(a, spec.id);
+                    descView.setText(dirs.isEmpty()
+                            ? "Nenhuma pasta configurada.\n\nAperte SELECT para adicionar pastas de ROMs (interno ou microSD)."
+                            : "Nenhuma ROM encontrada nas pastas:\n" + TextUtils.join("\n", dirs)
+                            + "\n\nVerifique ou aperte SELECT > ESCANEAR ROMS.");
                 } else {
                     selectedGameIdx = 0;
                     showGameDetail(games.get(0));
@@ -475,24 +476,25 @@ final class PlatformsView {
 
     private void showPlatformsMenu() {
         String[] items = {
-                "AUTO-DETECTAR PASTA DE ROMS",
+                "AUTO-DETECTAR PASTA DE ROMS (+)",
                 "ESCOLHER PLATAFORMAS",
                 "CONTA SCREENSCRAPER"
         };
         Ui.menu(a, "PLATAFORMAS", items, which -> {
             switch (which) {
                 case 0:
-                    FolderBrowser.pick(a, "ESCOLHA A PASTA RAIZ DE ROMS", "", dir -> {
+                    FolderBrowser.pick(a, "PASTA RAIZ DE ROMS (INTERNO OU SD)", "", dir -> {
                         Sh.bg(() -> {
                             int n = RomStore.autoDetectFromRoot(a, dir);
                             for (String id : RomStore.enabledPlatformIds(a)) {
                                 Platforms.Spec sp = Platforms.byId(id);
-                                if (sp != null && !RomStore.folderFor(a, id).isEmpty()) {
+                                if (sp != null && !RomStore.foldersFor(a, id).isEmpty()) {
                                     RomStore.scan(a, sp);
                                 }
                             }
                             Sh.main(() -> {
-                                Ui.toast(a, n > 0 ? n + " plataforma(s) detectada(s)!"
+                                Ui.toast(a, n > 0
+                                        ? n + " pasta(s) adicionada(s)! Pode repetir para outra unidade."
                                         : "Nenhuma subpasta reconhecida (ex.: gba, snes, ps2, psp...)");
                                 reloadPlatforms();
                             });
@@ -514,7 +516,7 @@ final class PlatformsView {
     private void showPlatformQuickMenu(Platforms.Spec spec) {
         String[] items = {
                 "ABRIR",
-                "PASTA DE ROMS",
+                "PASTAS DE ROMS",
                 "ESCOLHER EMULADOR",
                 "ESCANEAR ROMS",
                 "BAIXAR CAPAS (SCRAPER)",
@@ -526,7 +528,7 @@ final class PlatformsView {
                     openPlatform(spec);
                     break;
                 case 1:
-                    pickPlatformFolder(spec, false);
+                    managePlatformFolders(spec, false);
                     break;
                 case 2:
                     pickEmulator(spec);
@@ -562,7 +564,7 @@ final class PlatformsView {
         String[] items = {
                 "ESCANEAR ROMS",
                 scraping.get() ? "PARAR SCRAPER" : "BAIXAR CAPAS (SCRAPER)",
-                "PASTA DE ROMS",
+                "PASTAS DE ROMS",
                 "ESCOLHER EMULADOR",
                 "CONTA SCREENSCRAPER"
         };
@@ -577,7 +579,7 @@ final class PlatformsView {
                     else startScrapingAll(spec);
                     break;
                 case 2:
-                    pickPlatformFolder(spec, true);
+                    managePlatformFolders(spec, true);
                     break;
                 case 3:
                     pickEmulator(spec);
@@ -631,39 +633,71 @@ final class PlatformsView {
         });
     }
 
-    private void pickPlatformFolder(Platforms.Spec spec, boolean reloadOpen) {
-        FolderBrowser.pick(a, "PASTA DE ROMS: " + spec.name, RomStore.folderFor(a, spec.id), dir -> {
-            RomStore.setFolderFor(a, spec.id, dir.getAbsolutePath());
-            Ui.toast(a, "Pasta salva. Escaneando...");
-            if (reloadOpen && openSpec == spec) {
-                loadPlatformGames(spec, true);
+    private void managePlatformFolders(Platforms.Spec spec, boolean reloadOpen) {
+        List<String> dirs = RomStore.foldersFor(a, spec.id);
+        List<String> items = new ArrayList<>();
+        items.add("+ ADICIONAR PASTA (INTERNO / SD)");
+        for (String d : dirs) items.add("[X] " + d);
+        Ui.menu(a, "PASTAS: " + spec.name, items.toArray(new String[0]), idx -> {
+            if (idx == 0) {
+                String start = dirs.isEmpty() ? "" : dirs.get(dirs.size() - 1);
+                FolderBrowser.pick(a, "ADICIONAR PASTA: " + spec.name, start, dir -> {
+                    RomStore.addFolderFor(a, spec.id, dir.getAbsolutePath());
+                    Ui.toast(a, "Pasta adicionada. Escaneando...");
+                    rescanPlatform(spec, reloadOpen);
+                });
             } else {
-                Sh.bg(() -> {
-                    List<RomStore.Game> l = RomStore.scan(a, spec);
-                    Sh.main(() -> {
-                        Ui.toast(a, l.size() + " jogo(s) encontrado(s)");
-                        reloadPlatforms();
-                    });
+                String target = dirs.get(idx - 1);
+                Ui.confirm(a, "Remover esta pasta?\n" + target, () -> {
+                    RomStore.removeFolderFor(a, spec.id, target);
+                    rescanPlatform(spec, reloadOpen);
                 });
             }
         });
     }
 
+    private void rescanPlatform(Platforms.Spec spec, boolean reloadOpen) {
+        if (reloadOpen && openSpec == spec) {
+            loadPlatformGames(spec, true);
+        } else {
+            Sh.bg(() -> {
+                List<RomStore.Game> l = RomStore.scan(a, spec);
+                Sh.main(() -> {
+                    Ui.toast(a, l.size() + " jogo(s) encontrado(s)");
+                    reloadPlatforms();
+                });
+            });
+        }
+    }
+
     private void pickEmulator(Platforms.Spec spec) {
         List<Platforms.EmuPreset> avail = Platforms.availableEmulators(a, spec);
-        if (avail.isEmpty()) {
-            StringBuilder sb = new StringBuilder("Nenhum emulador compativel instalado para " + spec.name + ".\n\nCompativeis:\n");
-            for (Platforms.EmuPreset e : spec.emulators) sb.append("- ").append(e.name).append("\n");
-            Ui.info(a, "EMULADOR", sb.toString());
-            return;
-        }
-        String[] names = new String[avail.size()];
-        for (int i = 0; i < avail.size(); i++) names[i] = avail.get(i).name;
-        Ui.menu(a, "EMULADOR PARA " + spec.name, names, idx -> {
-            Platforms.EmuPreset chosen = avail.get(idx);
-            Prefs.putString(a, "plat_emu_" + spec.id, chosen.id);
-            Ui.toast(a, "Definido: " + chosen.name);
-            updateGamesHeader();
+        List<String> names = new ArrayList<>();
+        for (Platforms.EmuPreset e : avail) names.add(e.name);
+        names.add("OUTRO APP INSTALADO...");
+        Ui.menu(a, "EMULADOR: " + spec.name, names.toArray(new String[0]), idx -> {
+            if (idx < avail.size()) {
+                Platforms.EmuPreset chosen = avail.get(idx);
+                Prefs.putString(a, "plat_emu_" + spec.id, chosen.id);
+                Ui.toast(a, "Definido: " + chosen.name);
+                updateGamesHeader();
+            } else {
+                pickAnyInstalledAppAsEmulator(spec);
+            }
+        });
+    }
+
+    private void pickAnyInstalledAppAsEmulator(Platforms.Spec spec) {
+        Sh.bg(() -> {
+            List<Apps.Entry> installed = Apps.loadLaunchables(a);
+            String[] labels = new String[installed.size()];
+            for (int i = 0; i < installed.size(); i++) labels[i] = installed.get(i).label;
+            Sh.main(() -> Ui.menu(a, "ESCOLHER APP PARA " + spec.name, labels, idx -> {
+                Apps.Entry e = installed.get(idx);
+                Prefs.putString(a, "plat_emu_" + spec.id, "custom:" + e.pkg());
+                Ui.toast(a, "Definido: " + e.label);
+                updateGamesHeader();
+            }));
         });
     }
 
@@ -899,9 +933,9 @@ final class PlatformsView {
             Platforms.Spec s = enabledSpecs.get(pos);
             h.badge.setImageBitmap(Platforms.badgeBitmap(a, s));
             h.name.setText(s.name);
-            String dir = RomStore.folderFor(a, s.id);
+            List<String> dirs = RomStore.foldersFor(a, s.id);
             Integer cnt = gameCounts.get(s.id);
-            h.sub.setText(dir.isEmpty() ? "SEM PASTA" : ((cnt == null ? 0 : cnt) + " JOGOS"));
+            h.sub.setText(dirs.isEmpty() ? "SEM PASTA" : ((cnt == null ? 0 : cnt) + " JOGOS"));
 
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
