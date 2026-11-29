@@ -383,6 +383,10 @@ public final class Platforms {
     public static EmuPreset resolveEmulator(Context c, Spec spec) {
         String saved = Prefs.getString(c, "plat_emu_" + spec.id, null);
         if (saved != null) {
+            if (saved.startsWith("ra:")) {
+                EmuPreset ra = RetroArchCores.fromSavedId(c, saved);
+                if (ra != null) return ra;
+            }
             if (saved.startsWith("custom:")) {
                 String pkg = saved.substring("custom:".length());
                 if (isInstalled(c, pkg)) {

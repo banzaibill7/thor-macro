@@ -474,13 +474,18 @@ final class PlatformsView {
                 coverEmpty.setVisibility(View.VISIBLE);
                 final String path = g.coverPath;
                 Sh.bg(() -> {
-                    Bitmap b = new File(path).isFile() ? BitmapFactory.decodeFile(path) : null;
-                    if (b != null) coverCache.put(path, b);
+                    Bitmap b = null;
+                    try {
+                        if (new File(path).isFile()) b = BitmapFactory.decodeFile(path);
+                    } catch (Throwable ignored) {
+                    }
+                    final Bitmap bmp = b;
+                    if (bmp != null) coverCache.put(path, bmp);
                     Sh.main(() -> {
                         if (selectedGameIdx >= 0 && selectedGameIdx < games.size()
                                 && path.equals(games.get(selectedGameIdx).coverPath)) {
-                            coverView.setImageBitmap(b);
-                            coverEmpty.setVisibility(b != null ? View.GONE : View.VISIBLE);
+                            coverView.setImageBitmap(bmp);
+                            coverEmpty.setVisibility(bmp != null ? View.GONE : View.VISIBLE);
                         }
                     });
                 });
@@ -716,19 +721,43 @@ final class PlatformsView {
     }
 
     private void pickEmulator(Platforms.Spec spec) {
-        List<Platforms.EmuPreset> avail = Platforms.availableEmulators(a, spec);
-        List<String> names = new ArrayList<>();
-        for (Platforms.EmuPreset e : avail) names.add(e.name);
-        names.add("OUTRO APP INSTALADO...");
-        Ui.menu(a, "EMULADOR: " + spec.name, names.toArray(new String[0]), idx -> {
-            if (idx < avail.size()) {
-                Platforms.EmuPreset chosen = avail.get(idx);
-                Prefs.putString(a, "plat_emu_" + spec.id, chosen.id);
-                Ui.toast(a, "Definido: " + chosen.name);
-                updateGamesHeader();
-            } else {
-                pickAnyInstalledAppAsEmulator(spec);
+        Ui.toast(a, "Verificando emuladores e nucleos do RetroArch...");
+        Sh.bg(() -> {
+            List<Platforms.EmuPreset> options = new ArrayList<>();
+            // 1) Emuladores standalone instalados
+            for (Platforms.EmuPreset e : Platforms.availableEmulators(a, spec)) {
+                if (!"retroarch".equals(e.kind)) options.add(e);
             }
+            // 2) Todos os nucleos do RetroArch detectados/disponiveis para este console
+            options.addAll(RetroArchCores.presetsFor(a, spec));
+
+            List<Platforms.EmuPreset> allRa = RetroArchCores.allInstalledCores(a);
+            boolean hasAllRa = !allRa.isEmpty();
+
+            List<String> names = new ArrayList<>();
+            for (Platforms.EmuPreset e : options) names.add(e.name);
+            if (hasAllRa) names.add("TODOS OS NUCLEOS RETROARCH (" + allRa.size() + ")...");
+            names.add("OUTRO APP INSTALADO...");
+
+            Sh.main(() -> Ui.menu(a, "EMULADOR: " + spec.name, names.toArray(new String[0]), idx -> {
+                if (idx < options.size()) {
+                    Platforms.EmuPreset chosen = options.get(idx);
+                    Prefs.putString(a, "plat_emu_" + spec.id, chosen.id);
+                    Ui.toast(a, "Definido: " + chosen.name);
+                    updateGamesHeader();
+                } else if (hasAllRa && idx == options.size()) {
+                    String[] raNames = new String[allRa.size()];
+                    for (int i = 0; i < allRa.size(); i++) raNames[i] = allRa.get(i).name;
+                    Ui.menu(a, "NUCLEOS DO RETROARCH", raNames, rIdx -> {
+                        Platforms.EmuPreset chosen = allRa.get(rIdx);
+                        Prefs.putString(a, "plat_emu_" + spec.id, chosen.id);
+                        Ui.toast(a, "Definido: " + chosen.name);
+                        updateGamesHeader();
+                    });
+                } else {
+                    pickAnyInstalledAppAsEmulator(spec);
+                }
+            }));
         });
     }
 
@@ -1057,7 +1086,10 @@ final class PlatformsView {
                     if (p != RecyclerView.NO_POSITION && p != selectedGameIdx) {
                         int old = selectedGameIdx;
                         selectedGameIdx = p;
-                        if (old >= 0) notifyItemChanged(old);
+                        // Nunca chama notifyItemChanged durante layout/scroll do RecyclerView (evita crash!)
+                        RecyclerView.ViewHolder oldVh = old >= 0 ? gamesList.findViewHolderForAdapterPosition(old) : null;
+                        if (oldVh != null) oldVh.itemView.setSelected(false);
+                        v.setSelected(true);
                         showGameDetail(games.get(p));
                     }
                 }
@@ -1068,8 +1100,9 @@ final class PlatformsView {
                 if (p != selectedGameIdx && v.isInTouchMode()) {
                     int old = selectedGameIdx;
                     selectedGameIdx = p;
-                    if (old >= 0) notifyItemChanged(old);
-                    notifyItemChanged(p);
+                    RecyclerView.ViewHolder oldVh = old >= 0 ? gamesList.findViewHolderForAdapterPosition(old) : null;
+                    if (oldVh != null) oldVh.itemView.setSelected(false);
+                    v.setSelected(true);
                     showGameDetail(games.get(p));
                 } else {
                     EmulatorLauncher.launch(a, openSpec, games.get(p));
