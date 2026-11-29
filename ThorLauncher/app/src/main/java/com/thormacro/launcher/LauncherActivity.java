@@ -269,9 +269,9 @@ public class LauncherActivity extends Activity {
         }
         if (current != TAB_APPS) {
             selectTab(TAB_APPS);
-            if (appsTab != null) appsTab.showEmulators();
-        } else if (appsTab != null && !appsTab.isEmulatorsMode()) {
-            appsTab.showEmulators();
+            if (appsTab != null) appsTab.showDefault();
+        } else if (appsTab != null) {
+            appsTab.onBack();
         }
         // Na aba EMULADORES o Voltar nao faz nada (e a tela principal).
     }

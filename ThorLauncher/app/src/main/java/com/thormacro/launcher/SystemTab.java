@@ -131,6 +131,7 @@ final class SystemTab {
         String s = "echo '> Configuracoes seguras (botao de depuracao sem fio)'; pm grant " + p + " android.permission.WRITE_SECURE_SETTINGS 2>&1\n"
                 + "echo '> Modificar configuracoes (brilho/rotacao/volume)'; appops set " + p + " WRITE_SETTINGS allow 2>&1\n"
                 + "echo '> Sobrepor apps (barra flutuante)'; appops set " + p + " SYSTEM_ALERT_WINDOW allow 2>&1\n"
+                + "echo '> Acesso a arquivos (ROMs interno/microSD)'; appops set " + p + " MANAGE_EXTERNAL_STORAGE allow 2>&1\n"
                 + "echo '> Mostrar notificacoes'; pm grant " + p + " android.permission.POST_NOTIFICATIONS 2>&1\n"
                 + "echo '> Nome da rede Wi-Fi'; pm grant " + p + " android.permission.ACCESS_FINE_LOCATION 2>&1\n"
                 + "echo '> Ler notificacoes (botao X)'; cmd notification allow_listener " + Sh.q(listener) + " 2>&1\n"
