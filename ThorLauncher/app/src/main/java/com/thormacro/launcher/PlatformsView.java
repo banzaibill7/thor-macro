@@ -350,7 +350,7 @@ final class PlatformsView {
             float cosT = (float) Math.cos(theta);
             float sinT = (float) Math.sin(theta);
 
-            // Projecao real em esfera/cilindro: os itens das pontas ficam recolhidos bem perto e mais para tras
+            // Projecao real em esfera/cilindro: os itens das pontas recolhem para tras e somem suavemente
             float sphereX = radius * sinT;
             child.setCameraDistance(camDist);
             child.setPivotX(child.getWidth() * 0.5f);
@@ -361,10 +361,18 @@ final class PlatformsView {
             child.setRotationY((float) Math.toDegrees(theta) * 0.85f);
             child.setZ(cosT * 24f);
 
-            float scale = Math.max(0.58f, 0.58f + 0.42f * cosT);
+            // Destaque no centro: o icone central cresce suavemente ate 1.14x
+            float absSigned = Math.abs(signed);
+            float centerBoost = (float) Math.pow(Math.max(0f, cosT), 4.0) * 0.18f;
+            float scale = Math.max(0.56f, 0.56f + 0.40f * cosT + centerBoost);
             child.setScaleX(scale);
             child.setScaleY(scale);
-            child.setAlpha(Math.max(0.18f, 0.16f + 0.84f * cosT));
+
+            // Fade-out completo nas bordas da esfera (evita empilhamento/glitch ao rolar rapido)
+            float edgeFade = Math.max(0f, Math.min(1f, (2.10f - absSigned) / 1.10f));
+            float alpha = edgeFade * edgeFade * Math.max(0f, cosT);
+            child.setAlpha(alpha);
+            child.setVisibility(alpha < 0.02f ? View.INVISIBLE : View.VISIBLE);
 
             float dist = Math.abs(linearX);
             int pos = carousel.getChildAdapterPosition(child);
@@ -991,6 +999,7 @@ final class PlatformsView {
         @Override
         public void onBindViewHolder(@NonNull PlatVH h, int pos) {
             Platforms.Spec s = enabledSpecs.get(pos);
+            h.itemView.setVisibility(View.VISIBLE);
             h.badge.setImageBitmap(Platforms.badgeBitmap(a, s));
             View card = ((ViewGroup) h.itemView).getChildAt(0);
 
