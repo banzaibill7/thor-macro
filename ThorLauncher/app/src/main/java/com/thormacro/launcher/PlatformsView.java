@@ -223,11 +223,11 @@ final class PlatformsView {
         scrapeBanner.setOnClickListener(v -> cancelScrape.set(true));
         gamesContent.addView(scrapeBanner, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 4, 0, 0));
 
-        // Grade de cartuchos em tela cheia (sobre o screenshot de fundo)
+        // Grade de cartuchos em tela cheia (2x maiores, retangulares 5:6, sobre o screenshot de fundo)
         FrameLayout gridWrap = new FrameLayout(a);
         int widthDp = Math.round(a.getResources().getDisplayMetrics().widthPixels
                 / a.getResources().getDisplayMetrics().density);
-        gridCols = Math.max(3, Math.min(5, widthDp / 120));
+        gridCols = Math.max(2, Math.min(4, widthDp / 210));
         gamesList = new RecyclerView(a);
         gamesList.setLayoutManager(new GridLayoutManager(a, gridCols));
         gamesList.setAdapter(gameAdapter);
@@ -977,7 +977,7 @@ final class PlatformsView {
 
             ImageView iv = new ImageView(a);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 96), Ui.dp(a, 96)));
+            card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 114), Ui.dp(a, 136)));
 
             TextView tv = Ui.text(a, "", 9, Ui.C0);
             tv.setGravity(Gravity.CENTER);
@@ -1073,15 +1073,15 @@ final class PlatformsView {
 
             ImageView iv = new ImageView(a);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            cell.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 92), Ui.dp(a, 92)));
+            cell.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 176), Ui.dp(a, 212)));
 
-            TextView tv = Ui.text(a, "", 7, Ui.C0);
+            TextView tv = Ui.text(a, "", 8, Ui.C0);
             tv.setTextColor(Ui.buttonText());
             tv.setGravity(Gravity.CENTER);
             tv.setMaxLines(2);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-            tlp.topMargin = Ui.dp(a, 4);
+            tlp.topMargin = Ui.dp(a, 6);
             cell.addView(tv, tlp);
 
             return new GameVH(cell, iv, tv);

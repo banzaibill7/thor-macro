@@ -434,39 +434,15 @@ public final class Platforms {
         return resolveEmulator(c, spec);
     }
 
-    /** Gera um emblema pixelado estilo cartucho Game Boy para o carrossel de plataformas. */
+    /** Gera um emblema pixelado estilo cartucho Game Boy original (retangular, recorte so no canto superior direito). */
     public static synchronized Bitmap badgeBitmap(Context c, Spec spec) {
         Bitmap cached = BADGE_CACHE.get(spec.id);
         if (cached != null && !cached.isRecycled()) return cached;
 
-        int w = 160;
-        int h = 160;
-        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Bitmap bmp = blankCartridgeBitmap().copy(Bitmap.Config.ARGB_8888, true);
         Canvas cv = new Canvas(bmp);
-        Paint p = new Paint();
-        p.setAntiAlias(false);
 
-        p.setColor(Ui.C0);
-        cv.drawRect(18, 10, 142, 150, p);
-        cv.drawRect(10, 18, 150, 142, p);
-
-        p.setColor(Ui.C1);
-        cv.drawRect(22, 14, 138, 146, p);
-        cv.drawRect(14, 22, 146, 138, p);
-
-        p.setColor(Ui.C0);
-        cv.drawRect(28, 22, 132, 28, p);
-        cv.drawRect(28, 34, 132, 40, p);
-
-        p.setColor(Ui.C3);
-        cv.drawRect(24, 48, 136, 126, p);
-        p.setColor(Ui.C0);
-        cv.drawRect(24, 48, 136, 52, p);
-        cv.drawRect(24, 122, 136, 126, p);
-
-        cv.drawRect(72, 132, 88, 136, p);
-        cv.drawRect(76, 136, 84, 140, p);
-
+        // Sigla da plataforma centralizada na label (24..136, 60..152 -> centro 80, 106)
         Paint tp = new Paint();
         tp.setAntiAlias(false);
         tp.setColor(Ui.C0);
@@ -474,45 +450,49 @@ public final class Platforms {
         tp.setTextAlign(Paint.Align.CENTER);
         tp.setTextSize(spec.badge.length() <= 3 ? 28f : 22f);
         Paint.FontMetrics fm = tp.getFontMetrics();
-        float cy = 88f - (fm.ascent + fm.descent) * 0.5f;
+        float cy = 106f - (fm.ascent + fm.descent) * 0.5f;
         cv.drawText(spec.badge, 80f, cy, tp);
 
         BADGE_CACHE.put(spec.id, bmp);
         return bmp;
     }
 
-    /** Molde base do cartucho Game Boy (160x160) reutilizado nos jogos da grade. */
+    /** Molde base do cartucho Game Boy original (160x192, retangular, recorte apenas no canto superior direito). */
     public static synchronized Bitmap blankCartridgeBitmap() {
         if (blankCartridge != null && !blankCartridge.isRecycled()) return blankCartridge;
-        Bitmap bmp = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888);
+        Bitmap bmp = Bitmap.createBitmap(160, 192, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bmp);
         Paint p = new Paint();
         p.setAntiAlias(false);
 
-        // Corpo de cartucho Game Boy pixelado (identico ao das plataformas)
+        // Contorno escuro externo: cantos retos + "entrada" (recorte) SOMENTE no canto superior direito
         p.setColor(Ui.C0);
-        cv.drawRect(18, 10, 142, 150, p);
-        cv.drawRect(10, 18, 150, 142, p);
+        cv.drawRect(8, 8, 132, 184, p);
+        cv.drawRect(8, 28, 152, 184, p);
 
+        // Corpo plastico do cartucho (inset 4px)
         p.setColor(Ui.C1);
-        cv.drawRect(22, 14, 138, 146, p);
-        cv.drawRect(14, 22, 146, 138, p);
+        cv.drawRect(12, 12, 128, 180, p);
+        cv.drawRect(12, 32, 148, 180, p);
 
-        // Ranhuras superiores do cartucho
+        // Ranhuras horizontais superiores (acompanhando o recorte superior direito)
         p.setColor(Ui.C0);
-        cv.drawRect(28, 22, 132, 28, p);
-        cv.drawRect(28, 34, 132, 40, p);
+        cv.drawRect(16, 18, 124, 22, p);
+        cv.drawRect(16, 26, 124, 30, p);
+        cv.drawRect(16, 34, 144, 38, p);
+        cv.drawRect(16, 42, 144, 46, p);
 
-        // Moldura da label central
+        // Moldura da label central (retangular ampla)
         p.setColor(Ui.C0);
-        cv.drawRect(22, 46, 138, 128, p);
+        cv.drawRect(20, 56, 140, 156, p);
         p.setColor(Ui.C3);
-        cv.drawRect(26, 50, 134, 124, p);
+        cv.drawRect(24, 60, 136, 152, p);
 
-        // Seta pixelada embaixo
+        // Seta pixelada triangular na base
         p.setColor(Ui.C0);
-        cv.drawRect(72, 134, 88, 138, p);
-        cv.drawRect(76, 138, 84, 142, p);
+        cv.drawRect(68, 164, 92, 168, p);
+        cv.drawRect(72, 168, 88, 172, p);
+        cv.drawRect(76, 172, 84, 176, p);
 
         blankCartridge = bmp;
         return bmp;
@@ -525,20 +505,18 @@ public final class Platforms {
         Bitmap out = base.copy(Bitmap.Config.ARGB_8888, true);
         Canvas cv = new Canvas(out);
 
-        // Area interna da label: (26, 50) ate (134, 124) = 108 x 74
-        Rect dst = new Rect(26, 50, 134, 124);
+        // Area interna da label: (24, 60) ate (136, 152) = 112 x 92
+        Rect dst = new Rect(24, 60, 136, 152);
         int cw = cover.getWidth();
         int ch = cover.getHeight();
         int dw = dst.width();
         int dh = dst.height();
         Rect src;
         if (cw * dh > dw * ch) {
-            // Imagem mais larga que a label: recorta laterais (center-crop)
             int newW = Math.max(1, ch * dw / dh);
             int x0 = (cw - newW) / 2;
             src = new Rect(x0, 0, x0 + newW, ch);
         } else {
-            // Imagem mais alta que a label: prioriza a parte superior/central (onde fica o logo/arte)
             int newH = Math.max(1, cw * dh / dw);
             int y0 = Math.max(0, (ch - newH) / 3);
             src = new Rect(0, y0, cw, Math.min(ch, y0 + newH));
