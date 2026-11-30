@@ -147,6 +147,21 @@ public final class Ui {
         return s;
     }
 
+    /** Foreground de capa: Outer Glow radial desenhado POR FORA da borda (capas grudadas estilo NSO). */
+    public static StateListDrawable coverGlowFg(Context c, int radiusDp) {
+        int r = dp(c, radiusDp);
+        int glowPad = dp(c, 7);
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed},
+                new GlowBoxDrawable(0x22FFFFFF, GLOW_WHITE, r, glowPad, false, true));
+        s.addState(new int[]{android.R.attr.state_focused},
+                new GlowBoxDrawable(0x00000000, GLOW_CYAN, r, glowPad, false, true));
+        s.addState(new int[]{android.R.attr.state_selected},
+                new GlowBoxDrawable(0x00000000, GLOW_CYAN, r, glowPad, false, true));
+        s.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
+        return s;
+    }
+
     /** Alias mantido para compatibilidade com chamadas existentes. */
     public static StateListDrawable cartridgeFocusBg(Context c) {
         return outerGlowOnlyBg(c, 14);
@@ -448,6 +463,13 @@ public final class Ui {
         private SweepGradient sweepRim;
         private final Runnable tick = this::invalidateSelf;
 
+        private boolean outside;
+
+        GlowBoxDrawable(int fillColor, int glowColor, int radius, int glowPad, boolean glossy, boolean outside) {
+            this(fillColor, glowColor, radius, glowPad, glossy);
+            this.outside = outside;
+        }
+
         GlowBoxDrawable(int fillColor, int glowColor, int radius, int glowPad, boolean glossy) {
             this.glowColor = glowColor;
             this.radius = radius;
@@ -463,7 +485,7 @@ public final class Ui {
         @Override
         protected void onBoundsChange(Rect b) {
             super.onBoundsChange(b);
-            int p = Math.min(glowPad, Math.min(b.width(), b.height()) / 6);
+            int p = outside ? 0 : Math.min(glowPad, Math.min(b.width(), b.height()) / 6);
             inner.set(b.left + p, b.top + p, b.right - p, b.bottom - p);
             clipPath.reset();
             clipPath.addRoundRect(inner, radius, radius, Path.Direction.CW);

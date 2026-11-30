@@ -160,6 +160,139 @@ public final class Scraper {
         }
     }
 
+    // ------------------------------------------------------------------ escolha manual de capa
+
+    /** Uma opcao de capa (Grid) do SteamGridDB. */
+    public static final class GridOption {
+        public final String thumb;
+        public final String url;
+        public final int width, height;
+
+        GridOption(String thumb, String url, int width, int height) {
+            this.thumb = thumb;
+            this.url = url;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    /** Resultado da busca de capas: nome do jogo encontrado + lista de opcoes. */
+    public static final class GridChoices {
+        public final String gameName;
+        public final int gameId;
+        public final List<GridOption> options;
+        public final String error;
+
+        GridChoices(String gameName, int gameId, List<GridOption> options, String error) {
+            this.gameName = gameName;
+            this.gameId = gameId;
+            this.options = options;
+            this.error = error;
+        }
+    }
+
+    /** Lista as capas disponiveis (verticais primeiro) do jogo no SteamGridDB. */
+    public static GridChoices listGridOptions(Context c, RomStore.Game game) {
+        List<GridOption> out = new ArrayList<>();
+        String key = Prefs.getString(c, PREF_SGDB_KEY, "").trim();
+        if (key.isEmpty()) return new GridChoices("", -1, out, "Configure sua API Key do SteamGridDB em Ajustes");
+        try {
+            String query = game.cleanName();
+            if (query.isEmpty()) return new GridChoices("", -1, out, "Nome vazio");
+            JSONObject match = searchGame(query, key);
+            if (match == null) return new GridChoices("", -1, out, "Jogo nao encontrado");
+            int gameId = match.optInt("id", -1);
+            String name = match.optString("name", query);
+            if (gameId <= 0) return new GridChoices(name, -1, out, "ID invalido");
+
+            HttpResp r = apiGet(BASE + "/grids/game/" + gameId + "?types=static&nsfw=false&humor=any", key, 15000);
+            if (r.code != 200 || r.body == null) return new GridChoices(name, gameId, out, "HTTP " + r.code);
+            JSONObject root = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+            JSONArray data = root.optJSONArray("data");
+            if (data == null) return new GridChoices(name, gameId, out, "Sem capas");
+
+            List<GridOption> vertical = new ArrayList<>();
+            List<GridOption> other = new ArrayList<>();
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject m = data.optJSONObject(i);
+                if (m == null || m.optBoolean("nsfw", false)) continue;
+                String url = m.optString("url", "");
+                if (url.isEmpty()) continue;
+                String thumb = m.optString("thumb", url);
+                int w = m.optInt("width", 0);
+                int h = m.optInt("height", 0);
+                GridOption opt = new GridOption(thumb, url, w, h);
+                if (h > w) vertical.add(opt);
+                else other.add(opt);
+            }
+            out.addAll(vertical);
+            out.addAll(other);
+            if (out.size() > 48) out = new ArrayList<>(out.subList(0, 48));
+            return new GridChoices(name, gameId, out, out.isEmpty() ? "Sem capas" : "");
+        } catch (Throwable t) {
+            return new GridChoices("", -1, out, t.getMessage() != null ? t.getMessage() : "Erro");
+        }
+    }
+
+    /** Baixa uma miniatura para exibir no popup de selecao. */
+    public static Bitmap downloadThumb(String url) {
+        try {
+            byte[] raw = downloadBytes(url, 15000);
+            if (raw == null || raw.length < 200) return null;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= 220 && o.outHeight / (sample * 2) >= 220) sample *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = sample;
+            return BitmapFactory.decodeByteArray(raw, 0, raw.length, o2);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Aplica a capa escolhida no jogo (e completa fundo/logo se ainda nao existirem). */
+    public static boolean applyGridOption(Context c, Platforms.Spec spec, RomStore.Game game, GridChoices ch, GridOption opt) {
+        try {
+            byte[] img = downloadBytes(opt.url, 20000);
+            if ((img == null || img.length < 400) && opt.thumb != null) img = downloadBytes(opt.thumb, 15000);
+            if (img == null || img.length < 400) return false;
+            File out = saveImage(RomStore.coversDir(c, spec.id), game, img, 420, true);
+            if (out == null) return false;
+            game.coverPath = out.getAbsolutePath();
+
+            String key = Prefs.getString(c, PREF_SGDB_KEY, "").trim();
+            if (ch != null && ch.gameId > 0 && !key.isEmpty()) {
+                if (game.screenshotPath == null || game.screenshotPath.isEmpty()
+                        || !new File(game.screenshotPath).isFile()) {
+                    String heroUrl = fetchBestMediaUrl(BASE + "/heroes/game/" + ch.gameId + "?types=static", key);
+                    if (heroUrl != null) {
+                        byte[] h = downloadBytes(heroUrl, 15000);
+                        if (h != null && h.length > 400) {
+                            File hf = saveImage(RomStore.screenshotsDir(c, spec.id), game, h, 600, false);
+                            if (hf != null) game.screenshotPath = hf.getAbsolutePath();
+                        }
+                    }
+                }
+                if (game.marqueePath == null || game.marqueePath.isEmpty()
+                        || !new File(game.marqueePath).isFile()) {
+                    String logoUrl = fetchBestMediaUrl(BASE + "/logos/game/" + ch.gameId + "?types=static", key);
+                    if (logoUrl != null) {
+                        byte[] l = downloadBytes(logoUrl, 15000);
+                        if (l != null && l.length > 400) {
+                            File lf = saveImage(RomStore.marqueesDir(c, spec.id), game, l, 380, true);
+                            if (lf != null) game.marqueePath = lf.getAbsolutePath();
+                        }
+                    }
+                }
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static JSONObject searchGame(String query, String key) throws Exception {
         String url = BASE + "/search/autocomplete/" + encPath(query);
         HttpResp r = apiGet(url, key, 12000);

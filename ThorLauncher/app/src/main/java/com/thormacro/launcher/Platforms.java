@@ -478,29 +478,29 @@ public final class Platforms {
 
         float cx = w * 0.5f;
         float cy = h * 0.5f;
-        android.graphics.RectF card = new android.graphics.RectF(2f, 2f, w - 2f, h - 2f);
-        float rad = 38f;
+        float r = w * 0.5f - 3f;
 
-        // Corpo principal ocupando todo o frame com gradiente Frutiger Aero
+        // Orbe circular ocupando todo o frame com gradiente radial Frutiger Aero
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setShader(new android.graphics.LinearGradient(0f, 0f, w, h,
-                cols[0], cols[1], android.graphics.Shader.TileMode.CLAMP));
-        cv.drawRoundRect(card, rad, rad, p);
+        p.setShader(new android.graphics.RadialGradient(cx - r * 0.35f, cy - r * 0.45f, r * 1.75f,
+                new int[]{cols[0], cols[1], darken(cols[1], 0.62f)},
+                new float[]{0f, 0.62f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy, r, p);
 
-        // Reflexo de vidro especular na metade superior (estilo Y2K / Aero)
+        // Reflexo de vidro especular (estilo bolha Y2K / Aero)
         android.graphics.Path clip = new android.graphics.Path();
-        clip.addRoundRect(card, rad, rad, android.graphics.Path.Direction.CW);
+        clip.addCircle(cx, cy, r, android.graphics.Path.Direction.CW);
         int save = cv.save();
         cv.clipPath(clip);
         Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gloss.setShader(new android.graphics.LinearGradient(0, 0, 0, cy + 18f,
-                0x80FFFFFF, 0x08FFFFFF, android.graphics.Shader.TileMode.CLAMP));
-        android.graphics.RectF oval = new android.graphics.RectF(-44f, -54f, w + 44f, cy + 16f);
+        gloss.setShader(new android.graphics.LinearGradient(0, cy - r, 0, cy + 6f,
+                0x88FFFFFF, 0x06FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        android.graphics.RectF oval = new android.graphics.RectF(cx - r * 0.82f, cy - r * 0.98f, cx + r * 0.82f, cy + 4f);
         cv.drawOval(oval, gloss);
-        // Reflexo suave na base
-        gloss.setShader(new android.graphics.LinearGradient(0, h - 52f, 0, h,
-                0x00FFFFFF, 0x30FFFFFF, android.graphics.Shader.TileMode.CLAMP));
-        cv.drawRect(0, h - 52f, w, h, gloss);
+        // Luz rebatida na base da bolha
+        gloss.setShader(new android.graphics.RadialGradient(cx, cy + r * 1.05f, r * 0.85f,
+                new int[]{0x48FFFFFF, 0x00FFFFFF}, null, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy + r * 1.05f, r * 0.85f, gloss);
         cv.restoreToCount(save);
 
         // Borda fina de vidro luminoso
@@ -508,30 +508,92 @@ public final class Platforms {
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(3f);
         rim.setColor(0x88FFFFFF);
-        cv.drawRoundRect(card, rad, rad, rim);
+        cv.drawCircle(cx, cy, r - 1.5f, rim);
 
         // Sigla da plataforma centralizada com leve sombra
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         tp.setColor(0xFFFFFFFF);
         tp.setTypeface(Ui.fontBold != null ? Ui.fontBold : Typeface.DEFAULT_BOLD);
         tp.setTextAlign(Paint.Align.CENTER);
-        tp.setTextSize(spec.badge.length() <= 3 ? 68f : spec.badge.length() <= 5 ? 52f : 42f);
+        tp.setTextSize(spec.badge.length() <= 3 ? 70f : spec.badge.length() <= 5 ? 54f : 42f);
+        while (tp.measureText(spec.badge) > r * 1.55f && tp.getTextSize() > 20f) {
+            tp.setTextSize(tp.getTextSize() - 2f);
+        }
         tp.setShadowLayer(10f, 0f, 4f, 0x88000000);
         Paint.FontMetrics fm = tp.getFontMetrics();
-        float textY = (cy - 10f) - (fm.ascent + fm.descent) * 0.5f;
+        float textY = (cy - 8f) - (fm.ascent + fm.descent) * 0.5f;
         cv.drawText(spec.badge, cx, textY, tp);
 
-        // Nome da plataforma integrado na parte inferior do icone
+        // Nome da plataforma dentro do circulo, na parte inferior
         Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
         np.setColor(0xDEFFFFFF);
         np.setTypeface(Ui.font != null ? Ui.font : Typeface.SANS_SERIF);
         np.setTextAlign(Paint.Align.CENTER);
-        np.setTextSize(spec.name.length() <= 14 ? 20f : 16.5f);
+        np.setTextSize(19f);
+        float nameY = cy + r * 0.56f;
+        float maxW = 2f * (float) Math.sqrt(Math.max(1f, r * r - (r * 0.62f) * (r * 0.62f))) - 24f;
+        while (np.measureText(spec.name) > maxW && np.getTextSize() > 11f) {
+            np.setTextSize(np.getTextSize() - 1f);
+        }
         np.setShadowLayer(6f, 0f, 2f, 0x77000000);
-        cv.drawText(spec.name, cx, h - 28f, np);
+        cv.drawText(spec.name, cx, nameY, np);
 
         BADGE_CACHE.put(spec.id, bmp);
         return bmp;
+    }
+
+    private static int darken(int color, float f) {
+        int r = Math.round(((color >> 16) & 0xFF) * f);
+        int g = Math.round(((color >> 8) & 0xFF) * f);
+        int b = Math.round((color & 0xFF) * f);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** Proporcao (altura/largura) da capa, limitada para o mosaico estilo Nintendo Switch Online. */
+    public static float clampCoverRatio(float ratio) {
+        if (ratio <= 0f || Float.isNaN(ratio)) return 1.30f;
+        return Math.max(0.95f, Math.min(1.55f, ratio));
+    }
+
+    /** Le apenas o cabecalho da imagem e devolve a proporcao altura/largura (limitada). */
+    public static float coverRatioOf(String path) {
+        if (path == null || path.isEmpty()) return 1.30f;
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(path, o);
+            if (o.outWidth > 0 && o.outHeight > 0) return clampCoverRatio(o.outHeight / (float) o.outWidth);
+        } catch (Throwable ignored) {
+        }
+        return 1.30f;
+    }
+
+    /** Capa no formato natural (mosaico NSO): cantos levemente arredondados, sem recorte quadrado fixo. */
+    public static Bitmap mosaicCoverBitmap(Bitmap cover) {
+        if (cover == null || cover.isRecycled()) return null;
+        int cw = cover.getWidth();
+        int ch = cover.getHeight();
+        float ratio = clampCoverRatio(ch / (float) Math.max(1, cw));
+        int w = 260;
+        int h = Math.round(w * ratio);
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(out);
+        android.graphics.Path clip = new android.graphics.Path();
+        clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), 10f, 10f, android.graphics.Path.Direction.CW);
+        cv.clipPath(clip);
+        Rect src;
+        if (cw * h > w * ch) {
+            int nw = Math.max(1, ch * w / h);
+            int x0 = (cw - nw) / 2;
+            src = new Rect(x0, 0, x0 + nw, ch);
+        } else {
+            int nh = Math.max(1, cw * h / w);
+            int y0 = Math.max(0, (ch - nh) / 2);
+            src = new Rect(0, y0, cw, Math.min(ch, y0 + nh));
+        }
+        Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        cv.drawBitmap(cover, src, new Rect(0, 0, w, h), imgPaint);
+        return out;
     }
 
     /** Placeholder moderno de vidro com gradiente da plataforma quando o jogo nao tem capa do scraper. */

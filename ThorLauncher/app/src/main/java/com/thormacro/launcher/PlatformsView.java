@@ -31,6 +31,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.LinearSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 import android.view.animation.DecelerateInterpolator;
 
 import java.io.File;
@@ -68,6 +69,8 @@ final class PlatformsView {
     private final TextView gamesTitle, gamesEmuInfo, scrapeBanner;
     private final RecyclerView gamesList;
     private final int gridCols;
+    private int colWidthPx;
+    private final Map<String, Float> coverRatios = new HashMap<>();
     private final GameAdapter gameAdapter = new GameAdapter();
     private final TextView emptyGamesTxt;
     private final TextView letterBadge;
@@ -206,23 +209,34 @@ final class PlatformsView {
         scrapeBanner.setOnClickListener(v -> cancelScrape.set(true));
         gamesContent.addView(scrapeBanner, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 4, 0, 0));
 
-        // Grade compacta de capas estilo Nintendo Switch Online (Outer Glow + zoom no foco)
+        // Mosaico compacto estilo Nintendo Switch Online (capas grudadas, alturas variadas, zoom + Outer Glow no foco)
         FrameLayout gridWrap = new FrameLayout(a);
         gridWrap.setClipChildren(false);
-        int widthDp = Math.round(a.getResources().getDisplayMetrics().widthPixels
-                / a.getResources().getDisplayMetrics().density);
-        gridCols = Math.max(4, Math.min(6, widthDp / 122));
+        int widthPx = a.getResources().getDisplayMetrics().widthPixels;
+        int widthDp = Math.round(widthPx / a.getResources().getDisplayMetrics().density);
+        gridCols = Math.max(4, Math.min(6, widthDp / 112));
+        int gp = Ui.dp(a, 8);
+        colWidthPx = Math.max(Ui.dp(a, 80), (widthPx - gp * 2 - Ui.dp(a, 24)) / gridCols);
+
         gamesList = new RecyclerView(a);
-        gamesList.setLayoutManager(new GridLayoutManager(a, gridCols));
+        StaggeredGridLayoutManager sglm = new StaggeredGridLayoutManager(gridCols, StaggeredGridLayoutManager.VERTICAL);
+        sglm.setGapStrategy(StaggeredGridLayoutManager.GAP_HANDLING_NONE);
+        gamesList.setLayoutManager(sglm);
         gamesList.setAdapter(gameAdapter);
         gamesList.setOverScrollMode(View.OVER_SCROLL_NEVER);
         gamesList.setItemAnimator(null);
-        gamesList.setHasFixedSize(true);
         gamesList.setItemViewCacheSize(24);
-        int gp = Ui.dp(a, 6);
         gamesList.setPadding(gp, gp, gp, gp);
         gamesList.setClipToPadding(false);
         gamesList.setClipChildren(false);
+        gamesList.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
+            int avail = (r - l) - gamesList.getPaddingLeft() - gamesList.getPaddingRight();
+            int cw = avail / Math.max(1, gridCols);
+            if (cw > Ui.dp(a, 60) && Math.abs(cw - colWidthPx) > 2) {
+                colWidthPx = cw;
+                gamesList.post(gameAdapter::notifyDataSetChanged);
+            }
+        });
         gridWrap.addView(gamesList, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         emptyGamesTxt = Ui.text(a, "", 8.5f, Ui.C1);
@@ -478,15 +492,30 @@ final class PlatformsView {
         gamesEmuInfo.setText(emu != null ? ((custom ? "*" : "") + emu.name) : "SEM EMULADOR");
     }
 
+    private float ratioFor(String path) {
+        if (path == null || path.isEmpty()) return 1.28f;
+        Float r = coverRatios.get(path);
+        if (r != null) return r;
+        return 1.30f;
+    }
+
     private void loadPlatformGames(Platforms.Spec spec, boolean forceScan) {
         Sh.bg(() -> {
             List<RomStore.Game> list = forceScan ? RomStore.scan(a, spec) : RomStore.loadCached(a, spec.id);
             if (!forceScan && list.isEmpty() && !RomStore.foldersFor(a, spec.id).isEmpty()) {
                 list = RomStore.scan(a, spec);
             }
+            Map<String, Float> ratios = new HashMap<>();
+            for (RomStore.Game g : list) {
+                if (g.coverPath != null && !g.coverPath.isEmpty()) {
+                    ratios.put(g.coverPath, Platforms.coverRatioOf(g.coverPath));
+                }
+            }
             final List<RomStore.Game> finalList = list;
             Sh.main(() -> {
                 if (openSpec != spec) return;
+                coverRatios.clear();
+                coverRatios.putAll(ratios);
                 games.clear();
                 games.addAll(finalList);
                 gameCounts.put(spec.id, games.size());
@@ -725,23 +754,7 @@ final class PlatformsView {
                     pickEmulator(spec, g);
                     break;
                 case 2:
-                    Ui.toast(a, "Buscando capa...");
-                    Sh.bg(() -> {
-                        Scraper.Outcome o = Scraper.scrapeOne(a, spec, g);
-                        if (o.ok) {
-                            if (g.coverPath != null && !g.coverPath.isEmpty()) cartCache.remove(g.coverPath);
-                            if (g.screenshotPath != null && !g.screenshotPath.isEmpty()) ssCache.remove(g.screenshotPath);
-                            RomStore.saveCached(a, spec.id, games);
-                        }
-                        Sh.main(() -> {
-                            Ui.toast(a, o.ok ? "Capa baixada (" + o.source + ")" : "Nao encontrado");
-                            gameAdapter.notifyDataSetChanged();
-                            if (selectedGameIdx >= 0 && selectedGameIdx < games.size()
-                                    && games.get(selectedGameIdx) == g) {
-                                showGameDetail(g);
-                            }
-                        });
-                    });
+                    showCoverPicker(spec, g);
                     break;
                 case 3:
                     pickEmulator(spec, null);
@@ -749,6 +762,171 @@ final class PlatformsView {
                 default:
                     break;
             }
+        });
+    }
+
+    /** Popup com as capas do SteamGridDB para o usuario escolher qual usar neste jogo. */
+    private void showCoverPicker(Platforms.Spec spec, RomStore.Game g) {
+        if (Prefs.getString(a, Scraper.PREF_SGDB_KEY, "").trim().isEmpty()) {
+            Ui.toast(a, "Configure a API Key do SteamGridDB em Configs > Scraper");
+            a.openScraperSection();
+            return;
+        }
+        LinearLayout panel = Ui.vbox(a);
+        panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 2));
+        int pad = Ui.dp(a, 12);
+        panel.setPadding(pad, pad, pad, pad);
+
+        TextView title = Ui.text(a, "ESCOLHER CAPA", 10, Ui.C0);
+        title.setTypeface(Ui.fontBold);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        panel.addView(title, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 4));
+
+        TextView status = Ui.text(a, "Buscando capas de \"" + g.title + "\"...", 7.5f, Ui.C1);
+        status.setSingleLine(true);
+        status.setEllipsize(TextUtils.TruncateAt.END);
+        panel.addView(status, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 8));
+
+        final List<Scraper.GridOption> opts = new ArrayList<>();
+        final Scraper.GridChoices[] choices = new Scraper.GridChoices[1];
+        final LruCache<String, Bitmap> thumbs = new LruCache<>(48);
+        final Dialog d = new Dialog(a);
+        final AtomicBoolean applying = new AtomicBoolean(false);
+
+        RecyclerView rv = new RecyclerView(a);
+        rv.setLayoutManager(new GridLayoutManager(a, 3));
+        rv.setClipToPadding(false);
+        rv.setClipChildren(false);
+        int rp = Ui.dp(a, 8);
+        rv.setPadding(rp, rp, rp, rp);
+        rv.setItemAnimator(null);
+        rv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+        RecyclerView.Adapter<RecyclerView.ViewHolder> adapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            @NonNull
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                FrameLayout cell = new FrameLayout(a);
+                cell.setForeground(Ui.coverGlowFg(a, 8));
+                cell.setFocusable(true);
+                cell.setClickable(true);
+                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 150));
+                int m = Ui.dp(a, 4);
+                lp.setMargins(m, m, m, m);
+                cell.setLayoutParams(lp);
+                ImageView iv = new ImageView(a);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setBackground(Ui.box(a, Ui.C3, Ui.C0, 1));
+                iv.setClipToOutline(true);
+                cell.addView(iv, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+                return new RecyclerView.ViewHolder(cell) {
+                };
+            }
+
+            @Override
+            public void onBindViewHolder(@NonNull RecyclerView.ViewHolder h, int pos) {
+                Scraper.GridOption opt = opts.get(pos);
+                ImageView iv = (ImageView) ((FrameLayout) h.itemView).getChildAt(0);
+                iv.setTag(opt.thumb);
+                Bitmap cached = thumbs.get(opt.thumb);
+                iv.setImageBitmap(cached);
+                if (cached == null) {
+                    Sh.bg(() -> {
+                        Bitmap b = Scraper.downloadThumb(opt.thumb);
+                        if (b == null) return;
+                        thumbs.put(opt.thumb, b);
+                        Sh.main(() -> {
+                            if (opt.thumb.equals(iv.getTag())) iv.setImageBitmap(b);
+                        });
+                    });
+                }
+                h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
+                    v.animate().cancel();
+                    v.animate().scaleX(hasFocus ? 1.06f : 1f).scaleY(hasFocus ? 1.06f : 1f)
+                            .setDuration(180).setInterpolator(new DecelerateInterpolator(2f)).start();
+                    v.setZ(hasFocus ? 10f : 0f);
+                });
+                h.itemView.setOnClickListener(v -> {
+                    int p = h.getBindingAdapterPosition();
+                    if (p == RecyclerView.NO_POSITION || !applying.compareAndSet(false, true)) return;
+                    Scraper.GridOption chosen = opts.get(p);
+                    status.setText("Baixando capa escolhida...");
+                    Sh.bg(() -> {
+                        String oldCover = g.coverPath;
+                        boolean ok = Scraper.applyGridOption(a, spec, g, choices[0], chosen);
+                        if (ok) {
+                            if (oldCover != null) {
+                                cartCache.remove(oldCover);
+                                coverRatios.remove(oldCover);
+                            }
+                            if (g.coverPath != null) {
+                                cartCache.remove(g.coverPath);
+                                coverRatios.put(g.coverPath, Platforms.coverRatioOf(g.coverPath));
+                            }
+                            if (g.screenshotPath != null) ssCache.remove(g.screenshotPath);
+                            RomStore.saveCached(a, spec.id, games);
+                        }
+                        Sh.main(() -> {
+                            applying.set(false);
+                            if (ok) {
+                                d.dismiss();
+                                Ui.toast(a, "Capa aplicada!");
+                                gameAdapter.notifyDataSetChanged();
+                                if (selectedGameIdx >= 0 && selectedGameIdx < games.size()
+                                        && games.get(selectedGameIdx) == g) {
+                                    showGameDetail(g);
+                                }
+                            } else {
+                                status.setText("Falha ao baixar. Tente outra capa.");
+                            }
+                        });
+                    });
+                });
+            }
+
+            @Override
+            public int getItemCount() {
+                return opts.size();
+            }
+        };
+        rv.setAdapter(adapter);
+
+        int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.62f);
+        panel.addView(rv, Ui.lp(Ui.MATCH, maxH));
+
+        TextView cancel = Ui.button(a, "CANCELAR", v -> d.dismiss());
+        panel.addView(cancel, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 8, 0, 0));
+
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setContentView(panel);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int screenW = a.getResources().getDisplayMetrics().widthPixels;
+            w.setLayout((int) (screenW * 0.94f), Ui.WRAP);
+        }
+        d.show();
+        cancel.requestFocus();
+
+        Sh.bg(() -> {
+            Scraper.GridChoices ch = Scraper.listGridOptions(a, g);
+            Sh.main(() -> {
+                if (!d.isShowing()) return;
+                choices[0] = ch;
+                opts.clear();
+                opts.addAll(ch.options);
+                adapter.notifyDataSetChanged();
+                if (opts.isEmpty()) {
+                    status.setText("Nenhuma capa encontrada" + (ch.error.isEmpty() ? "" : " (" + ch.error + ")"));
+                } else {
+                    status.setText(ch.gameName + " — " + opts.size() + " capas. B: escolher  A: voltar");
+                    rv.post(() -> {
+                        RecyclerView.ViewHolder first = rv.findViewHolderForAdapterPosition(0);
+                        if (first != null) first.itemView.requestFocus();
+                    });
+                }
+            });
         });
     }
 
@@ -1011,7 +1189,7 @@ final class PlatformsView {
             slot.setLayoutParams(slp);
 
             FrameLayout card = new FrameLayout(a);
-            card.setBackground(Ui.outerGlowOnlyBg(a, 22));
+            card.setBackground(Ui.outerGlowOnlyBg(a, 200));
             card.setFocusable(true);
             card.setClickable(true);
             int glowPad = Ui.dp(a, 6);
@@ -1109,18 +1287,17 @@ final class PlatformsView {
         @Override
         public GameVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             FrameLayout cell = new FrameLayout(a);
-            cell.setBackground(Ui.outerGlowOnlyBg(a, 12));
+            cell.setBackground(null);
+            cell.setForeground(Ui.coverGlowFg(a, 6));
             cell.setFocusable(true);
             cell.setClickable(true);
-            int p = Ui.dp(a, 5);
-            cell.setPadding(p, p, p, p);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 152));
-            int m = Ui.dp(a, 1);
-            lp.setMargins(m, m, m, m);
+            cell.setPadding(0, 0, 0, 0);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 150));
+            lp.setMargins(0, 0, 0, 0);
             cell.setLayoutParams(lp);
 
             ImageView iv = new ImageView(a);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             cell.addView(iv, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
 
             TextView tv = Ui.text(a, "", 7, Ui.C0);
@@ -1136,9 +1313,20 @@ final class PlatformsView {
             h.title.setText(g.title);
             boolean sel = (pos == selectedGameIdx);
             h.itemView.setSelected(sel);
-            h.itemView.setScaleX(sel ? 1.07f : 1.0f);
-            h.itemView.setScaleY(sel ? 1.07f : 1.0f);
-            h.itemView.setZ(sel ? 10f : 0f);
+            h.itemView.animate().cancel();
+            h.itemView.setScaleX(sel ? 1.12f : 1.0f);
+            h.itemView.setScaleY(sel ? 1.12f : 1.0f);
+            h.itemView.setZ(sel ? 14f : 0f);
+
+            // Altura natural da capa (mosaico NSO: capas grudadas com tamanhos variados)
+            String cpr = g.coverPath != null ? g.coverPath : "";
+            float ratio = ratioFor(cpr);
+            int cellH = Math.max(Ui.dp(a, 90), Math.round(colWidthPx * ratio));
+            ViewGroup.LayoutParams vlp = h.itemView.getLayoutParams();
+            if (vlp != null && vlp.height != cellH) {
+                vlp.height = cellH;
+                h.itemView.setLayoutParams(vlp);
+            }
 
             // Capa 2D arredondada estilo Nintendo Switch Online (ou placeholder Aero com titulo)
             String cp = g.coverPath != null ? g.coverPath : "";
@@ -1161,7 +1349,7 @@ final class PlatformsView {
                         if (new File(path).isFile()) {
                             Bitmap raw = BitmapFactory.decodeFile(path);
                             if (raw != null) {
-                                coverBmp = Platforms.roundedCoverBitmap(raw);
+                                coverBmp = Platforms.mosaicCoverBitmap(raw);
                                 raw.recycle();
                             }
                         }
@@ -1181,12 +1369,12 @@ final class PlatformsView {
 
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
                 v.animate().cancel();
-                v.animate().scaleX(hasFocus ? 1.08f : 1.0f)
-                        .scaleY(hasFocus ? 1.08f : 1.0f)
-                        .setDuration(190)
+                v.animate().scaleX(hasFocus ? 1.12f : 1.0f)
+                        .scaleY(hasFocus ? 1.12f : 1.0f)
+                        .setDuration(200)
                         .setInterpolator(new DecelerateInterpolator(2.0f))
                         .start();
-                v.setZ(hasFocus ? 12f : 0f);
+                v.setZ(hasFocus ? 14f : 0f);
                 if (hasFocus) {
                     int p = h.getBindingAdapterPosition();
                     if (p != RecyclerView.NO_POSITION && p != selectedGameIdx) {
@@ -1292,8 +1480,12 @@ final class PlatformsView {
         RecyclerView.ViewHolder oldVh = old >= 0 ? gamesList.findViewHolderForAdapterPosition(old) : null;
         if (oldVh != null) oldVh.itemView.setSelected(false);
 
-        LinearLayoutManager lm = (LinearLayoutManager) gamesList.getLayoutManager();
-        if (lm != null) lm.scrollToPositionWithOffset(targetIdx, 0);
+        RecyclerView.LayoutManager lm = gamesList.getLayoutManager();
+        if (lm instanceof StaggeredGridLayoutManager) {
+            ((StaggeredGridLayoutManager) lm).scrollToPositionWithOffset(targetIdx, 0);
+        } else if (lm instanceof LinearLayoutManager) {
+            ((LinearLayoutManager) lm).scrollToPositionWithOffset(targetIdx, 0);
+        }
         showGameDetail(games.get(targetIdx));
 
         letterBadge.setText(String.valueOf(targetChar));

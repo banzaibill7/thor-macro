@@ -95,14 +95,27 @@ final class TasksTab implements LauncherActivity.Tab {
     }
 
     private View row(Tasks.T t, int bottom) {
+        // Linha: [ X grande ] [ corpo clicavel (abre o app) ] [ MOVER (se estiver em outra tela) ]
         LinearLayout r = Ui.hbox(a);
-        r.setBackground(Ui.cardBg(a));
-        int p = Ui.dp(a, 8);
-        r.setPadding(p, p, p, p);
+        r.setClipChildren(false);
+
+        TextView x = Ui.button(a, "\u2715", v -> close(t));
+        x.setTextSize(20);
+        x.setPadding(0, 0, 0, 0);
+        x.setGravity(android.view.Gravity.CENTER);
+        r.addView(x, Ui.margins(new LinearLayout.LayoutParams(Ui.dp(a, 58), Ui.dp(a, 58)), a, 0, 0, 6, 0));
+
+        LinearLayout body = Ui.hbox(a);
+        body.setBackground(Ui.cardBg(a));
+        body.setFocusable(true);
+        body.setClickable(true);
+        body.setOnClickListener(v -> go(t, bottom));
+        int p = Ui.dp(a, 10);
+        body.setPadding(p, p, p, p);
 
         ImageView iv = new ImageView(a);
         iv.setImageBitmap(Apps.iconBitmap(a, t.pkg));
-        r.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 36)));
+        body.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 38), Ui.dp(a, 38)));
 
         LinearLayout info = Ui.vbox(a);
         TextView name = Ui.text(a, Apps.label(a, t.pkg), 9, Ui.C0);
@@ -113,11 +126,15 @@ final class TasksTab implements LauncherActivity.Tab {
                 : t.displayId == 0 ? "TELA DE CIMA (INVISIVEL)"
                 : "TELA " + t.displayId;
         info.addView(Ui.text(a, where, 7, Ui.C1), Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 0, 5, 0, 0));
-        r.addView(info, Ui.margins(Ui.lpw(1), a, 8, 0, 6, 0));
+        body.addView(info, Ui.margins(Ui.lpw(1), a, 10, 0, 4, 0));
 
-        r.addView(small("IR", v -> go(t, bottom)));
-        if (t.displayId != bottom) r.addView(small("MOVER", v -> moveHere(t, bottom)));
-        r.addView(small("X", v -> close(t)));
+        r.addView(body, new LinearLayout.LayoutParams(0, Ui.dp(a, 58), 1f));
+
+        if (t.displayId != bottom) {
+            TextView mv = small("MOVER", v -> moveHere(t, bottom));
+            mv.setLayoutParams(Ui.margins(new LinearLayout.LayoutParams(Ui.WRAP, Ui.dp(a, 58)), a, 6, 0, 0, 0));
+            r.addView(mv);
+        }
         return r;
     }
 
