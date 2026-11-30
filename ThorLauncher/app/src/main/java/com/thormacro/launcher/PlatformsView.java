@@ -249,15 +249,15 @@ final class PlatformsView {
 
         split.addView(listWrap, new LinearLayout.LayoutParams(0, Ui.MATCH, 1.1f));
 
-        // Caixa lateral direita: capa 2D ocupando toda a caixa + nome do arquivo com baixa opacidade na base
+        // Caixa lateral direita: capa 2D inteira (sem cortar cantos) com margem de 4px + nome da ROM sutil na base
         FrameLayout coverFrame = new FrameLayout(a);
         coverFrame.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         coverFrame.setBackground(Ui.box(a, 0xCC9BBC0F, Ui.C0, 2));
-        int pad3 = Ui.dp(a, 3);
-        coverFrame.setPadding(pad3, pad3, pad3, pad3);
+        int borderPad = Ui.dp(a, 2) + 4;
+        coverFrame.setPadding(borderPad, borderPad, borderPad, borderPad);
 
         coverView = new ImageView(a);
-        coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        coverView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         coverFrame.addView(coverView, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         coverEmpty = Ui.text(a, "SEM CAPA\n\nAjustes > Scraper", 7, Ui.C1);
