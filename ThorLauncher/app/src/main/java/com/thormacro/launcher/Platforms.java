@@ -5,6 +5,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 
 import java.util.ArrayList;
@@ -356,6 +357,7 @@ public final class Platforms {
 
     private static final Map<String, Spec> BY_ID = new HashMap<>();
     private static final Map<String, Bitmap> BADGE_CACHE = new HashMap<>();
+    private static Bitmap blankCartridge;
 
     static {
         for (Spec s : ALL) BY_ID.put(s.id, s);
@@ -477,5 +479,72 @@ public final class Platforms {
 
         BADGE_CACHE.put(spec.id, bmp);
         return bmp;
+    }
+
+    /** Molde base do cartucho Game Boy (160x160) reutilizado nos jogos da grade. */
+    public static synchronized Bitmap blankCartridgeBitmap() {
+        if (blankCartridge != null && !blankCartridge.isRecycled()) return blankCartridge;
+        Bitmap bmp = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(bmp);
+        Paint p = new Paint();
+        p.setAntiAlias(false);
+
+        // Corpo de cartucho Game Boy pixelado (identico ao das plataformas)
+        p.setColor(Ui.C0);
+        cv.drawRect(18, 10, 142, 150, p);
+        cv.drawRect(10, 18, 150, 142, p);
+
+        p.setColor(Ui.C1);
+        cv.drawRect(22, 14, 138, 146, p);
+        cv.drawRect(14, 22, 146, 138, p);
+
+        // Ranhuras superiores do cartucho
+        p.setColor(Ui.C0);
+        cv.drawRect(28, 22, 132, 28, p);
+        cv.drawRect(28, 34, 132, 40, p);
+
+        // Moldura da label central
+        p.setColor(Ui.C0);
+        cv.drawRect(22, 46, 138, 128, p);
+        p.setColor(Ui.C3);
+        cv.drawRect(26, 50, 134, 124, p);
+
+        // Seta pixelada embaixo
+        p.setColor(Ui.C0);
+        cv.drawRect(72, 134, 88, 138, p);
+        cv.drawRect(76, 138, 84, 142, p);
+
+        blankCartridge = bmp;
+        return bmp;
+    }
+
+    /** Cria um icone de cartucho Game Boy com a capa do jogo dentro da "label" central. */
+    public static Bitmap cartridgeWithCover(Bitmap cover) {
+        Bitmap base = blankCartridgeBitmap();
+        if (cover == null || cover.isRecycled()) return base;
+        Bitmap out = base.copy(Bitmap.Config.ARGB_8888, true);
+        Canvas cv = new Canvas(out);
+
+        // Area interna da label: (26, 50) ate (134, 124) = 108 x 74
+        Rect dst = new Rect(26, 50, 134, 124);
+        int cw = cover.getWidth();
+        int ch = cover.getHeight();
+        int dw = dst.width();
+        int dh = dst.height();
+        Rect src;
+        if (cw * dh > dw * ch) {
+            // Imagem mais larga que a label: recorta laterais (center-crop)
+            int newW = Math.max(1, ch * dw / dh);
+            int x0 = (cw - newW) / 2;
+            src = new Rect(x0, 0, x0 + newW, ch);
+        } else {
+            // Imagem mais alta que a label: prioriza a parte superior/central (onde fica o logo/arte)
+            int newH = Math.max(1, cw * dh / dw);
+            int y0 = Math.max(0, (ch - newH) / 3);
+            src = new Rect(0, y0, cw, Math.min(ch, y0 + newH));
+        }
+        Paint imgPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        cv.drawBitmap(cover, src, dst, imgPaint);
+        return out;
     }
 }

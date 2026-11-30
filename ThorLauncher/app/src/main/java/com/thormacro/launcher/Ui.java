@@ -81,6 +81,16 @@ public final class Ui {
         return s;
     }
 
+    /** Sem borda nem caixa quando nao selecionado; apenas caixa escura pixelada ao focar/selecionar. */
+    public static StateListDrawable cartridgeFocusBg(Context c) {
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed}, box(c, 0xCC0F380F, C0, 2));
+        s.addState(new int[]{android.R.attr.state_focused}, box(c, 0xCC0F380F, C0, 2));
+        s.addState(new int[]{android.R.attr.state_selected}, box(c, 0xAA0F380F, C0, 2));
+        s.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
+        return s;
+    }
+
     public static ColorStateList buttonText() {
         return new ColorStateList(
                 new int[][]{

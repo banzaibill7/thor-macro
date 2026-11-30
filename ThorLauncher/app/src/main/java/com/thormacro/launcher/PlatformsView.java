@@ -26,6 +26,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.LinearSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
@@ -65,14 +66,14 @@ final class PlatformsView {
     private final View bgScrim;
     private final TextView gamesTitle, gamesEmuInfo, scrapeBanner;
     private final RecyclerView gamesList;
+    private final int gridCols;
     private final GameAdapter gameAdapter = new GameAdapter();
+    private final TextView emptyGamesTxt;
     private final TextView letterBadge;
     private final Handler badgeHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideBadge;
-    private final ImageView coverView;
-    private final TextView coverEmpty, romFileView;
     private final List<RomStore.Game> games = new ArrayList<>();
-    private final LruCache<String, Bitmap> coverCache = new LruCache<>(24);
+    private final LruCache<String, Bitmap> cartCache = new LruCache<>(64);
     private final LruCache<String, Bitmap> ssCache = new LruCache<>(12);
     private Platforms.Spec openSpec;
     private int selectedGameIdx = -1;
@@ -222,19 +223,29 @@ final class PlatformsView {
         scrapeBanner.setOnClickListener(v -> cancelScrape.set(true));
         gamesContent.addView(scrapeBanner, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 4, 0, 0));
 
-        // Corpo dividido: Lista (esquerda) + Box 2D/Sinopse (direita)
-        LinearLayout split = Ui.hbox(a);
-        split.setGravity(Gravity.TOP);
-
-        FrameLayout listWrap = new FrameLayout(a);
+        // Grade de cartuchos em tela cheia (sobre o screenshot de fundo)
+        FrameLayout gridWrap = new FrameLayout(a);
+        int widthDp = Math.round(a.getResources().getDisplayMetrics().widthPixels
+                / a.getResources().getDisplayMetrics().density);
+        gridCols = Math.max(3, Math.min(5, widthDp / 120));
         gamesList = new RecyclerView(a);
-        gamesList.setLayoutManager(new LinearLayoutManager(a));
+        gamesList.setLayoutManager(new GridLayoutManager(a, gridCols));
         gamesList.setAdapter(gameAdapter);
         gamesList.setOverScrollMode(View.OVER_SCROLL_NEVER);
         gamesList.setItemAnimator(null);
         gamesList.setHasFixedSize(true);
-        gamesList.setItemViewCacheSize(20);
-        listWrap.addView(gamesList, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        gamesList.setItemViewCacheSize(24);
+        int gp = Ui.dp(a, 4);
+        gamesList.setPadding(gp, gp, gp, gp);
+        gamesList.setClipToPadding(false);
+        gridWrap.addView(gamesList, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+
+        emptyGamesTxt = Ui.text(a, "", 8, Ui.C0);
+        emptyGamesTxt.setGravity(Gravity.CENTER);
+        int ep2 = Ui.dp(a, 16);
+        emptyGamesTxt.setPadding(ep2, ep2, ep2, ep2);
+        emptyGamesTxt.setVisibility(View.GONE);
+        gridWrap.addView(emptyGamesTxt, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         letterBadge = Ui.text(a, "", 18, Ui.C3);
         letterBadge.setBackground(Ui.box(a, Ui.C0, Ui.C3, 2));
@@ -244,49 +255,17 @@ final class PlatformsView {
         letterBadge.setVisibility(View.GONE);
         letterBadge.setFocusable(false);
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(Ui.dp(a, 64), Ui.dp(a, 64), Gravity.CENTER);
-        listWrap.addView(letterBadge, blp);
+        gridWrap.addView(letterBadge, blp);
         hideBadge = () -> letterBadge.setVisibility(View.GONE);
-
-        split.addView(listWrap, new LinearLayout.LayoutParams(0, Ui.MATCH, 1.1f));
-
-        // Caixa lateral direita: capa 2D inteira (sem cortar cantos) com margem de 4px + nome da ROM sutil na base
-        FrameLayout coverFrame = new FrameLayout(a);
-        coverFrame.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        coverFrame.setBackground(Ui.box(a, 0xCC9BBC0F, Ui.C0, 2));
-        int borderPad = Ui.dp(a, 2) + 4;
-        coverFrame.setPadding(borderPad, borderPad, borderPad, borderPad);
-
-        coverView = new ImageView(a);
-        coverView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        coverFrame.addView(coverView, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-
-        coverEmpty = Ui.text(a, "SEM CAPA\n\nAjustes > Scraper", 7, Ui.C1);
-        coverEmpty.setGravity(Gravity.CENTER);
-        int ep2 = Ui.dp(a, 10);
-        coverEmpty.setPadding(ep2, ep2, ep2, ep2);
-        coverFrame.addView(coverEmpty, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-
-        romFileView = Ui.text(a, "", 6, Ui.C3);
-        romFileView.setBackgroundColor(0x880F380F);
-        romFileView.setAlpha(0.45f);
-        romFileView.setSingleLine(true);
-        romFileView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        romFileView.setGravity(Gravity.CENTER);
-        romFileView.setPadding(Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4));
-        coverFrame.addView(romFileView, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM));
-
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, Ui.MATCH, 0.95f);
-        dlp.leftMargin = Ui.dp(a, 6);
-        split.addView(coverFrame, dlp);
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
         slp.topMargin = Ui.dp(a, 6);
-        gamesContent.addView(split, slp);
+        gamesContent.addView(gridWrap, slp);
 
         // Rodape de legenda (nao selecionavel pelo D-pad)
         LinearLayout gFoot = Ui.hbox(a);
         gFoot.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        TextView gLegend = Ui.text(a, "B: Jogar  A: Voltar  </>: Letra  Y: Opcoes  Sel.: Config", 7, Ui.C1);
+        TextView gLegend = Ui.text(a, "B: Jogar  A: Voltar  LT/RT: Letra  Y: Opcoes  Sel.: Config", 7, Ui.C1);
         gLegend.setSingleLine(true);
         gLegend.setEllipsize(TextUtils.TruncateAt.END);
         gLegend.setClickable(true);
@@ -413,7 +392,7 @@ final class PlatformsView {
     private void openPlatform(Platforms.Spec spec) {
         int idx = enabledSpecs.indexOf(spec);
         if (idx >= 0) centeredPos = idx;
-        coverCache.evictAll();
+        cartCache.evictAll();
         ssCache.evictAll();
         openSpec = spec;
         platPane.setVisibility(View.GONE);
@@ -475,10 +454,14 @@ final class PlatformsView {
                 if (games.isEmpty()) {
                     showGameDetail(null);
                     List<String> dirs = RomStore.foldersFor(a, spec.id);
-                    coverEmpty.setText(dirs.isEmpty()
+                    emptyGamesTxt.setText(dirs.isEmpty()
                             ? "Nenhuma pasta configurada.\n\nAperte SELECT para adicionar pastas de ROMs (interno ou microSD)."
                             : "Nenhuma ROM encontrada.\n\nAperte SELECT > ESCANEAR ROMS.");
+                    emptyGamesTxt.setVisibility(View.VISIBLE);
+                    gamesList.setVisibility(View.GONE);
                 } else {
+                    emptyGamesTxt.setVisibility(View.GONE);
+                    gamesList.setVisibility(View.VISIBLE);
                     selectedGameIdx = 0;
                     showGameDetail(games.get(0));
                     focusContent();
@@ -490,49 +473,10 @@ final class PlatformsView {
     private void showGameDetail(RomStore.Game g) {
         updateGamesHeader();
         if (g == null) {
-            coverView.setImageBitmap(null);
-            coverEmpty.setText("SEM CAPA\n\nAjustes > Scraper");
-            coverEmpty.setVisibility(View.VISIBLE);
-            romFileView.setVisibility(View.GONE);
             bgScreenshot.setImageBitmap(null);
             bgScreenshot.setVisibility(View.GONE);
             bgScrim.setVisibility(View.GONE);
             return;
-        }
-        coverEmpty.setText("SEM CAPA\n\nAjustes > Scraper");
-        romFileView.setText(g.fileName != null ? g.fileName : "");
-        romFileView.setVisibility(View.VISIBLE);
-
-        // Box 2D ao lado da lista
-        if (g.coverPath != null && !g.coverPath.isEmpty()) {
-            Bitmap cached = coverCache.get(g.coverPath);
-            if (cached != null && !cached.isRecycled()) {
-                coverView.setImageBitmap(cached);
-                coverEmpty.setVisibility(View.GONE);
-            } else {
-                coverView.setImageBitmap(null);
-                coverEmpty.setVisibility(View.VISIBLE);
-                final String path = g.coverPath;
-                Sh.bg(() -> {
-                    Bitmap b = null;
-                    try {
-                        if (new File(path).isFile()) b = BitmapFactory.decodeFile(path);
-                    } catch (Throwable ignored) {
-                    }
-                    final Bitmap bmp = b;
-                    if (bmp != null) coverCache.put(path, bmp);
-                    Sh.main(() -> {
-                        if (selectedGameIdx >= 0 && selectedGameIdx < games.size()
-                                && path.equals(games.get(selectedGameIdx).coverPath)) {
-                            coverView.setImageBitmap(bmp);
-                            coverEmpty.setVisibility(bmp != null ? View.GONE : View.VISIBLE);
-                        }
-                    });
-                });
-            }
-        } else {
-            coverView.setImageBitmap(null);
-            coverEmpty.setVisibility(View.VISIBLE);
         }
 
         // Screenshot no fundo com opacidade baixa + leve camada escura
@@ -744,7 +688,8 @@ final class PlatformsView {
                     Sh.bg(() -> {
                         Scraper.Outcome o = Scraper.scrapeOne(a, spec, g);
                         if (o.ok) {
-                            if (g.coverPath != null && !g.coverPath.isEmpty()) coverCache.remove(g.coverPath);
+                            if (g.coverPath != null && !g.coverPath.isEmpty()) cartCache.remove(g.coverPath);
+                            if (g.screenshotPath != null && !g.screenshotPath.isEmpty()) ssCache.remove(g.screenshotPath);
                             RomStore.saveCached(a, spec.id, games);
                         }
                         Sh.main(() -> {
@@ -914,7 +859,7 @@ final class PlatformsView {
                 done++;
                 if (o.ok) {
                     okCount++;
-                    if (g.coverPath != null && !g.coverPath.isEmpty()) coverCache.remove(g.coverPath);
+                    if (g.coverPath != null && !g.coverPath.isEmpty()) cartCache.remove(g.coverPath);
                     if (g.screenshotPath != null && !g.screenshotPath.isEmpty()) ssCache.remove(g.screenshotPath);
                     RomStore.saveCached(a, spec.id, snap);
                     Sh.main(() -> {
@@ -1099,10 +1044,13 @@ final class PlatformsView {
     }
 
     private static final class GameVH extends RecyclerView.ViewHolder {
+        final ImageView cart;
         final TextView title;
+        String boundCoverPath;
 
-        GameVH(TextView title) {
-            super(title);
+        GameVH(View root, ImageView cart, TextView title) {
+            super(root);
+            this.cart = cart;
             this.title = title;
         }
     }
@@ -1111,31 +1059,83 @@ final class PlatformsView {
         @NonNull
         @Override
         public GameVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            TextView tv = Ui.button(a, "", null);
-            tv.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            tv.setTextSize(8);
-            tv.setSingleLine(true);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            int p = Ui.dp(a, 9);
-            tv.setPadding(p, p, p, p);
+            LinearLayout cell = Ui.vbox(a);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setBackground(Ui.cartridgeFocusBg(a));
+            cell.setFocusable(true);
+            cell.setClickable(true);
+            int p = Ui.dp(a, 6);
+            cell.setPadding(p, p, p, p);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP);
-            lp.setMargins(0, Ui.dp(a, 2), 0, Ui.dp(a, 2));
-            tv.setLayoutParams(lp);
-            return new GameVH(tv);
+            int m = Ui.dp(a, 2);
+            lp.setMargins(m, m, m, m);
+            cell.setLayoutParams(lp);
+
+            ImageView iv = new ImageView(a);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            cell.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 92), Ui.dp(a, 92)));
+
+            TextView tv = Ui.text(a, "", 7, Ui.C0);
+            tv.setTextColor(Ui.buttonText());
+            tv.setGravity(Gravity.CENTER);
+            tv.setMaxLines(2);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
+            tlp.topMargin = Ui.dp(a, 4);
+            cell.addView(tv, tlp);
+
+            return new GameVH(cell, iv, tv);
         }
 
         @Override
         public void onBindViewHolder(@NonNull GameVH h, int pos) {
             RomStore.Game g = games.get(pos);
             h.title.setText(g.title);
-            h.title.setSelected(pos == selectedGameIdx);
+            h.itemView.setSelected(pos == selectedGameIdx);
+
+            // Cartucho Game Boy com a capa do scraper dentro da label central
+            String cp = g.coverPath != null ? g.coverPath : "";
+            h.boundCoverPath = cp;
+            if (cp.isEmpty()) {
+                h.cart.setImageBitmap(Platforms.blankCartridgeBitmap());
+            } else {
+                Bitmap cached = cartCache.get(cp);
+                if (cached != null && !cached.isRecycled()) {
+                    h.cart.setImageBitmap(cached);
+                } else {
+                    h.cart.setImageBitmap(Platforms.blankCartridgeBitmap());
+                    final String path = cp;
+                    Sh.bg(() -> {
+                        Bitmap cartBmp = null;
+                        try {
+                            if (new File(path).isFile()) {
+                                Bitmap raw = BitmapFactory.decodeFile(path);
+                                if (raw != null) {
+                                    cartBmp = Platforms.cartridgeWithCover(raw);
+                                    raw.recycle();
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        if (cartBmp != null) {
+                            cartCache.put(path, cartBmp);
+                            final Bitmap finalBmp = cartBmp;
+                            Sh.main(() -> {
+                                if (path.equals(h.boundCoverPath)) {
+                                    h.cart.setImageBitmap(finalBmp);
+                                }
+                            });
+                        }
+                    });
+                }
+            }
+
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
                     int p = h.getBindingAdapterPosition();
                     if (p != RecyclerView.NO_POSITION && p != selectedGameIdx) {
                         int old = selectedGameIdx;
                         selectedGameIdx = p;
-                        // Nunca chama notifyItemChanged durante layout/scroll do RecyclerView (evita crash!)
                         RecyclerView.ViewHolder oldVh = old >= 0 ? gamesList.findViewHolderForAdapterPosition(old) : null;
                         if (oldVh != null) oldVh.itemView.setSelected(false);
                         v.setSelected(true);
@@ -1166,18 +1166,10 @@ final class PlatformsView {
                 int p = h.getBindingAdapterPosition();
                 if (p == RecyclerView.NO_POSITION) return false;
                 if (ev.getAction() == KeyEvent.ACTION_DOWN) {
-                    // Trava o cursor no primeiro e ultimo jogo para nao escapar da lista
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && p >= games.size() - 1) return true;
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP && p <= 0) return true;
-                    // Esquerda / Direita pula de letra em letra
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        jumpByLetter(p, 1);
-                        return true;
-                    }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                        jumpByLetter(p, -1);
-                        return true;
-                    }
+                    // Trava o cursor na primeira e ultima linha da grade para nao escapar
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP && p < gridCols) return true;
+                    int lastRowStart = ((games.size() - 1) / gridCols) * gridCols;
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && p >= lastRowStart) return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                     if (ev.getAction() == KeyEvent.ACTION_UP) showGameMenu(games.get(p));
@@ -1191,6 +1183,12 @@ final class PlatformsView {
         public int getItemCount() {
             return games.size();
         }
+    }
+
+    void jumpCurrentByLetter(int delta) {
+        if (games.isEmpty()) return;
+        int cur = Math.max(0, Math.min(games.size() - 1, selectedGameIdx));
+        jumpByLetter(cur, delta);
     }
 
     private static char initialLetter(String title) {

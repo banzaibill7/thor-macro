@@ -300,7 +300,8 @@ public class LauncherActivity extends Activity {
                     long now = SystemClock.uptimeMillis();
                     if (now - lastLtMs > 220) {
                         lastLtMs = now;
-                        appsTab.stepMode(-1);
+                        if (appsTab.isInsidePlatform()) appsTab.jumpPlatformLetter(-1);
+                        else appsTab.stepMode(-1);
                     }
                     return true;
                 }
@@ -308,7 +309,8 @@ public class LauncherActivity extends Activity {
                     long now = SystemClock.uptimeMillis();
                     if (now - lastRtMs > 220) {
                         lastRtMs = now;
-                        appsTab.stepMode(1);
+                        if (appsTab.isInsidePlatform()) appsTab.jumpPlatformLetter(1);
+                        else appsTab.stepMode(1);
                     }
                     return true;
                 }
@@ -332,7 +334,8 @@ public class LauncherActivity extends Activity {
                 ltDown = true;
                 if (now - lastLtMs > 220) {
                     lastLtMs = now;
-                    appsTab.stepMode(-1);
+                    if (appsTab.isInsidePlatform()) appsTab.jumpPlatformLetter(-1);
+                    else appsTab.stepMode(-1);
                 }
             } else if (lt < 0.25f) {
                 ltDown = false;
@@ -341,7 +344,8 @@ public class LauncherActivity extends Activity {
                 rtDown = true;
                 if (now - lastRtMs > 220) {
                     lastRtMs = now;
-                    appsTab.stepMode(1);
+                    if (appsTab.isInsidePlatform()) appsTab.jumpPlatformLetter(1);
+                    else appsTab.stepMode(1);
                 }
             } else if (rt < 0.25f) {
                 rtDown = false;

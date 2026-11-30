@@ -228,6 +228,14 @@ final class AppsTab implements LauncherActivity.Tab {
         setMode(MODE_PLATFORMS);
     }
 
+    boolean isInsidePlatform() {
+        return mode == MODE_PLATFORMS && platformsView.isInsidePlatform();
+    }
+
+    void jumpPlatformLetter(int delta) {
+        if (isInsidePlatform()) platformsView.jumpCurrentByLetter(delta);
+    }
+
     void stepMode(int delta) {
         int next = (mode + delta) % MODE_COUNT;
         if (next < 0) next += MODE_COUNT;
