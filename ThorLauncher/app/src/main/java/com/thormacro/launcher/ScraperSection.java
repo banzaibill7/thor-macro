@@ -1,6 +1,5 @@
 package com.thormacro.launcher;
 
-import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -16,17 +15,17 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Secao SCRAPER dentro da aba AJUSTES:
- * - Login e teste de conta do ScreenScraper.fr ("VERIFICADO" / "FALHA")
+ * Secao SCRAPER dentro da aba AJUSTES (SteamGridDB):
+ * - Campo para API Key gratuita do SteamGridDB + botao TESTAR CHAVE ("VERIFICADO" / "FALHA")
  * - Selecao de sistemas habilitados para scraping (com Marcar/Desmarcar Todos)
- * - Iniciar/Parar scraping em lote (Box 2D, Screenshot, Marquee)
+ * - Iniciar/Parar scraping em lote (Box 2D, Fundo/Screenshot, Marquee)
  * - Deletar todas as capas e comecar do zero
  */
 final class ScraperSection {
     private final LauncherActivity a;
     private final View anchor;
     private final TextView loginStatus;
-    private final EditText userEd, passEd;
+    private final EditText keyEd;
     private final LinearLayout systemsBox;
     private final LinearLayout systemsList;
     private final TextView toggleAllBtn, startBtn, progressTxt;
@@ -40,21 +39,28 @@ final class ScraperSection {
     ScraperSection(LauncherActivity a, LinearLayout col) {
         this.a = a;
 
-        TextView head = Ui.section(a, "SCRAPER (SCREENSCRAPER.FR)");
+        TextView head = Ui.section(a, "SCRAPER (STEAMGRIDDB)");
         anchor = head;
         col.addView(head, full(12));
 
         loginStatus = Ui.text(a, "", 8, Ui.C0);
         col.addView(loginStatus, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 8, 4, 6));
 
-        userEd = input("Usuario (screenscraper.fr)", Prefs.getString(a, Scraper.PREF_SS_USER, ""), false);
-        passEd = input("Senha", Prefs.getString(a, Scraper.PREF_SS_PASS, ""), true);
-        col.addView(userEd, full(2));
-        col.addView(passEd, full(2));
+        keyEd = new EditText(a);
+        keyEd.setHint("Cole sua API Key (steamgriddb.com)");
+        keyEd.setText(Prefs.getString(a, Scraper.PREF_SGDB_KEY, ""));
+        keyEd.setSingleLine(true);
+        keyEd.setTextColor(Ui.C0);
+        keyEd.setHintTextColor(Ui.C1);
+        keyEd.setTextSize(11);
+        keyEd.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
+        int p = Ui.dp(a, 8);
+        keyEd.setPadding(p, p, p, p);
+        col.addView(keyEd, full(2));
 
-        col.addView(Ui.button(a, "TESTAR LOGIN", v -> testLogin()), full(4));
+        col.addView(Ui.button(a, "TESTAR CHAVE", v -> testKey()), full(4));
 
-        // Sub-secao habilitada somente apos login VERIFICADO
+        // Sub-secao habilitada somente apos chave VERIFICADA
         systemsBox = Ui.vbox(a);
         systemsBox.addView(Ui.section(a, "SISTEMAS PARA SCRAPING"), full(8));
 
@@ -92,52 +98,35 @@ final class ScraperSection {
         return Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, topDp, 3, 3);
     }
 
-    private EditText input(String hint, String val, boolean password) {
-        EditText e = new EditText(a);
-        e.setHint(hint);
-        e.setText(val);
-        e.setSingleLine(true);
-        e.setTextColor(Ui.C0);
-        e.setHintTextColor(Ui.C1);
-        e.setTextSize(11);
-        e.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
-        int p = Ui.dp(a, 8);
-        e.setPadding(p, p, p, p);
-        if (password) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        return e;
-    }
-
     void refresh() {
-        boolean verified = Prefs.getBool(a, Scraper.PREF_SS_VERIFIED, false);
-        String user = Prefs.getString(a, Scraper.PREF_SS_USER, "").trim();
-        if (verified && !user.isEmpty()) {
-            loginStatus.setText("STATUS: VERIFICADO (" + user + ")");
+        boolean verified = Prefs.getBool(a, Scraper.PREF_SGDB_VERIFIED, false);
+        String key = Prefs.getString(a, Scraper.PREF_SGDB_KEY, "").trim();
+        if (verified && !key.isEmpty()) {
+            loginStatus.setText("STATUS: VERIFICADO");
             systemsBox.setVisibility(View.VISIBLE);
             rebuildSystemsList();
         } else {
-            loginStatus.setText("STATUS: NAO CONECTADO\nInsira usuario e senha e toque em TESTAR LOGIN.");
+            loginStatus.setText("STATUS: NAO CONECTADO\nGere sua chave gratis em steamgriddb.com/profile/preferences/api e toque em TESTAR CHAVE.");
             systemsBox.setVisibility(View.GONE);
         }
     }
 
-    private void testLogin() {
-        String u = userEd.getText().toString().trim();
-        String p = passEd.getText().toString().trim();
-        Prefs.putString(a, Scraper.PREF_SS_USER, u);
-        Prefs.putString(a, Scraper.PREF_SS_PASS, p);
+    private void testKey() {
+        String k = keyEd.getText().toString().trim();
+        Prefs.putString(a, Scraper.PREF_SGDB_KEY, k);
         loginStatus.setText("STATUS: VERIFICANDO...");
         Sh.bg(() -> {
-            Scraper.LoginResult res = Scraper.testLogin(u, p);
+            Scraper.LoginResult res = Scraper.testApiKey(k);
             Sh.main(() -> {
-                Prefs.putBool(a, Scraper.PREF_SS_VERIFIED, res.ok);
+                Prefs.putBool(a, Scraper.PREF_SGDB_VERIFIED, res.ok);
                 if (res.ok) {
-                    loginStatus.setText("STATUS: VERIFICADO (" + res.detail + ")");
+                    loginStatus.setText("STATUS: VERIFICADO");
                     Ui.toast(a, "Verificado!");
                     systemsBox.setVisibility(View.VISIBLE);
                     rebuildSystemsList();
                 } else {
                     loginStatus.setText("STATUS: FALHA (" + res.detail + ")");
-                    Ui.toast(a, "Falha no login");
+                    Ui.toast(a, "Falha na verificacao");
                     systemsBox.setVisibility(View.GONE);
                 }
             });
@@ -273,7 +262,7 @@ final class ScraperSection {
     }
 
     private void confirmDeleteAll() {
-        Ui.confirm(a, "Deletar TODAS as capas, screenshots e logos baixadas para comecar do zero?", () -> {
+        Ui.confirm(a, "Deletar TODAS as capas, fundos e logos baixadas para comecar do zero?", () -> {
             Sh.bg(() -> {
                 RomStore.deleteAllMedia(a);
                 Sh.main(() -> {

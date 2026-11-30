@@ -9,29 +9,32 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
-import java.util.zip.CRC32;
+import java.util.Set;
+import java.util.TimeZone;
 
 /**
- * Scraper integrado ao ScreenScraper.fr (API v2):
- * - Autenticacao e verificacao de login via ssuserInfos.php
- * - Baixa APENAS: Box 2D, Screenshot e Marquee (logo transparente)
- * - Prioridade de regiao: USA > JP > WORLD > EU
+ * Scraper integrado ao SteamGridDB (API v2):
+ * - Validacao instantanea da API Key gratuita
+ * - Baixa APENAS: Box/Capa (Grid), Fundo/Screenshot (Hero) e Marquee (Logo transparente)
  */
 public final class Scraper {
-    public static final String PREF_SS_USER = "ss_user";
-    public static final String PREF_SS_PASS = "ss_pass";
-    public static final String PREF_SS_VERIFIED = "ss_verified";
+    public static final String PREF_SGDB_KEY = "sgdb_key";
+    public static final String PREF_SGDB_VERIFIED = "sgdb_verified";
 
+    private static final String BASE = "https://www.steamgriddb.com/api/v2";
     private static final String UA = "ThorMacroLauncher/1.0";
-    private static final String[] REGION_PRIORITY = {"us", "jp", "wor", "eu", "br", "ss"};
 
     private Scraper() {}
 
@@ -57,79 +60,65 @@ public final class Scraper {
         }
     }
 
-    /** Testa usuario e senha no ScreenScraper.fr (chame fora da thread principal). */
-    public static LoginResult testLogin(String user, String pass) {
-        if (user == null || user.trim().isEmpty() || pass == null || pass.trim().isEmpty()) {
-            return new LoginResult(false, "Preencha usuario e senha");
+    /** Testa a API Key do SteamGridDB (chame fora da thread principal). */
+    public static LoginResult testApiKey(String apiKey) {
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            return new LoginResult(false, "Cole sua API Key primeiro");
         }
         try {
-            String url = "https://api.screenscraper.fr/api2/ssuserInfos.php?softname=ThorMacro&output=json"
-                    + "&ssid=" + enc(user.trim())
-                    + "&sspassword=" + enc(pass.trim());
-            HttpResp r = httpGetRaw(url, 15000);
-            if (r.code == 200 && r.body != null && r.body.length > 0) {
-                String txt = new String(r.body, StandardCharsets.UTF_8);
-                JSONObject root = new JSONObject(txt);
-                JSONObject resp = root.optJSONObject("response");
-                JSONObject ssuser = resp != null ? resp.optJSONObject("ssuser") : null;
-                if (ssuser != null) {
-                    String id = ssuser.optString("id", user.trim());
-                    return new LoginResult(true, id);
+            HttpResp r = apiGet(BASE + "/search/autocomplete/mario", apiKey.trim(), 12000);
+            if (r.code == 200 && r.body != null) {
+                JSONObject j = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+                if (j.optBoolean("success", false)) {
+                    return new LoginResult(true, "API Key valida");
                 }
             }
-            String err = r.body != null ? new String(r.body, StandardCharsets.UTF_8).trim() : ("HTTP " + r.code);
-            if (err.length() > 90) err = err.substring(0, 90);
-            return new LoginResult(false, err.isEmpty() ? ("HTTP " + r.code) : err);
+            if (r.code == 401 || r.code == 403) {
+                return new LoginResult(false, "API Key invalida");
+            }
+            return new LoginResult(false, "HTTP " + r.code);
         } catch (Throwable t) {
             return new LoginResult(false, t.getMessage() != null ? t.getMessage() : "Erro de conexao");
         }
     }
 
-    /** Faz o scraping de um jogo no ScreenScraper.fr (Box 2D, Screenshot e Marquee). */
+    /** Faz o scraping de um jogo no SteamGridDB (Box/Grid, Hero/Screenshot e Logo/Marquee). */
     public static Outcome scrapeOne(Context c, Platforms.Spec spec, RomStore.Game game) {
-        String ssUser = Prefs.getString(c, PREF_SS_USER, "").trim();
-        String ssPass = Prefs.getString(c, PREF_SS_PASS, "").trim();
-        if (ssUser.isEmpty() || ssPass.isEmpty()) {
-            return new Outcome(false, "", "Configure sua conta do ScreenScraper em Ajustes");
+        String key = Prefs.getString(c, PREF_SGDB_KEY, "").trim();
+        if (key.isEmpty()) {
+            return new Outcome(false, "", "Configure sua API Key do SteamGridDB em Ajustes");
         }
         try {
-            JSONObject jeu = fetchJeuInfos(spec, game, ssUser, ssPass);
-            if (jeu == null) {
-                jeu = searchJeuByName(spec, game, ssUser, ssPass);
-            }
-            if (jeu == null) {
+            String query = game.cleanName();
+            if (query.isEmpty()) return new Outcome(false, "", "Nome vazio");
+
+            JSONObject match = searchGame(query, key);
+            if (match == null) {
                 return new Outcome(false, "", "Jogo nao encontrado");
             }
 
-            // Metadados (do mesmo JSON, sem requisicao extra)
-            String nom = pickRegionText(jeu.optJSONArray("noms"), REGION_PRIORITY);
-            if (nom != null && !nom.isEmpty()) game.title = nom;
+            int gameId = match.optInt("id", -1);
+            if (gameId <= 0) return new Outcome(false, "", "ID invalido");
 
-            String syn = pickLangText(jeu.optJSONArray("synopsis"), new String[]{"pt", "en", "es"});
-            if (syn != null && !syn.isEmpty()) game.desc = syn;
-
-            String date = pickRegionText(jeu.optJSONArray("dates"), REGION_PRIORITY);
-            if (date != null && date.length() >= 4) game.year = date.substring(0, 4);
-
-            JSONObject dev = jeu.optJSONObject("developpeur");
-            if (dev != null) game.dev = dev.optString("text", "");
-
-            JSONArray genres = jeu.optJSONArray("genres");
-            if (genres != null && genres.length() > 0) {
-                JSONObject g0 = genres.optJSONObject(0);
-                if (g0 != null) {
-                    String gt = pickLangText(g0.optJSONArray("noms"), new String[]{"pt", "en"});
-                    if (gt != null) game.genre = gt;
-                }
+            // Ano de lancamento (unix timestamp em segundos)
+            long rel = match.optLong("release_date", 0L);
+            if (rel > 0 && game.year.isEmpty()) {
+                Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+                cal.setTimeInMillis(rel * 1000L);
+                int y = cal.get(Calendar.YEAR);
+                if (y >= 1970 && y <= 2035) game.year = String.valueOf(y);
             }
 
-            JSONArray medias = jeu.optJSONArray("medias");
             boolean gotAny = false;
 
-            // 1) Box 2D (USA > JP > WORLD > EU)
-            String boxUrl = pickMediaUrl(medias, "box-2D");
-            if (boxUrl != null) {
-                byte[] img = httpGet(boxUrl, 15000);
+            // 1) Box 2D (Grid vertical 600x900 / 342x482 / 512x512)
+            String gridUrl = fetchBestMediaUrl(BASE + "/grids/game/" + gameId
+                    + "?dimensions=600x900,342x482,660x930,512x512&types=static", key);
+            if (gridUrl == null) {
+                gridUrl = fetchBestMediaUrl(BASE + "/grids/game/" + gameId + "?types=static", key);
+            }
+            if (gridUrl != null) {
+                byte[] img = downloadBytes(gridUrl, 15000);
                 if (img != null && img.length > 400) {
                     File out = saveImage(RomStore.coversDir(c, spec.id), game, img, 380, true);
                     if (out != null) {
@@ -139,13 +128,12 @@ public final class Scraper {
                 }
             }
 
-            // 2) Screenshot (USA > JP > WORLD > EU)
-            String ssUrl = pickMediaUrl(medias, "ss");
-            if (ssUrl == null) ssUrl = pickMediaUrl(medias, "sstitle");
-            if (ssUrl != null) {
-                byte[] img = httpGet(ssUrl, 15000);
+            // 2) Screenshot / Fundo (Hero)
+            String heroUrl = fetchBestMediaUrl(BASE + "/heroes/game/" + gameId + "?types=static", key);
+            if (heroUrl != null) {
+                byte[] img = downloadBytes(heroUrl, 15000);
                 if (img != null && img.length > 400) {
-                    File out = saveImage(RomStore.screenshotsDir(c, spec.id), game, img, 540, false);
+                    File out = saveImage(RomStore.screenshotsDir(c, spec.id), game, img, 600, false);
                     if (out != null) {
                         game.screenshotPath = out.getAbsolutePath();
                         gotAny = true;
@@ -153,12 +141,10 @@ public final class Scraper {
                 }
             }
 
-            // 3) Marquee / Logo transparente (wheel-hd > wheel > screenmarquee)
-            String marqUrl = pickMediaUrl(medias, "wheel-hd");
-            if (marqUrl == null) marqUrl = pickMediaUrl(medias, "wheel");
-            if (marqUrl == null) marqUrl = pickMediaUrl(medias, "screenmarquee");
-            if (marqUrl != null) {
-                byte[] img = httpGet(marqUrl, 15000);
+            // 3) Marquee (Logo transparente em PNG)
+            String logoUrl = fetchBestMediaUrl(BASE + "/logos/game/" + gameId + "?types=static", key);
+            if (logoUrl != null) {
+                byte[] img = downloadBytes(logoUrl, 15000);
                 if (img != null && img.length > 400) {
                     File out = saveImage(RomStore.marqueesDir(c, spec.id), game, img, 380, true);
                     if (out != null) {
@@ -168,57 +154,87 @@ public final class Scraper {
                 }
             }
 
-            return new Outcome(gotAny, "ScreenScraper", gotAny ? "" : "Sem midia disponivel");
+            return new Outcome(gotAny, "SteamGridDB", gotAny ? "" : "Sem midia disponivel");
         } catch (Throwable t) {
             return new Outcome(false, "", t.getMessage() != null ? t.getMessage() : "Erro");
         }
     }
 
-    private static JSONObject fetchJeuInfos(Platforms.Spec spec, RomStore.Game game,
-                                            String user, String pass) throws Exception {
-        StringBuilder url = new StringBuilder("https://api.screenscraper.fr/api2/jeuInfos.php?");
-        url.append("softname=ThorMacro&output=json");
-        url.append("&ssid=").append(enc(user));
-        url.append("&sspassword=").append(enc(pass));
-        url.append("&systemeid=").append(spec.ssId);
-        url.append("&romtype=rom");
-        url.append("&romnom=").append(enc(game.fileName));
+    private static JSONObject searchGame(String query, String key) throws Exception {
+        String url = BASE + "/search/autocomplete/" + encPath(query);
+        HttpResp r = apiGet(url, key, 12000);
+        if (r.code != 200 || r.body == null) return null;
+        JSONObject root = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+        if (!root.optBoolean("success", false)) return null;
+        JSONArray data = root.optJSONArray("data");
+        if (data == null || data.length() == 0) return null;
 
-        if (game.path != null && !game.path.startsWith("peanuts://")) {
-            File f = new File(game.path);
-            if (f.isFile()) {
-                url.append("&romtaille=").append(f.length());
-                if (f.length() > 0 && f.length() <= 32L * 1024L * 1024L) {
-                    String crc = crc32(f);
-                    if (crc != null) url.append("&crc=").append(crc);
-                }
+        List<String> qTokens = tokens(query);
+        Set<String> qSet = new HashSet<>(qTokens);
+        JSONObject best = data.optJSONObject(0);
+        double bestScore = -1;
+
+        for (int i = 0; i < data.length(); i++) {
+            JSONObject item = data.optJSONObject(i);
+            if (item == null) continue;
+            String name = item.optString("name", "");
+            List<String> tTokens = tokens(name);
+            if (tTokens.isEmpty()) continue;
+            int common = 0;
+            for (String t : tTokens) {
+                if (qSet.contains(t)) common++;
+            }
+            double score = (2.0 * common) / (qTokens.size() + tTokens.size());
+            if (item.optBoolean("verified", false)) score += 0.05;
+            if (score > bestScore) {
+                bestScore = score;
+                best = item;
             }
         }
-
-        byte[] data = httpGet(url.toString(), 18000);
-        if (data == null || data.length == 0) return null;
-        JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
-        JSONObject resp = root.optJSONObject("response");
-        return resp != null ? resp.optJSONObject("jeu") : null;
+        return best;
     }
 
-    /** Fallback de busca por nome limpo quando a ROM foi renomeada ou e build .nup. */
-    private static JSONObject searchJeuByName(Platforms.Spec spec, RomStore.Game game,
-                                              String user, String pass) throws Exception {
-        String query = game.cleanName();
-        if (query.isEmpty()) return null;
-        String url = "https://api.screenscraper.fr/api2/jeuRecherche.php?softname=ThorMacro&output=json"
-                + "&ssid=" + enc(user)
-                + "&sspassword=" + enc(pass)
-                + "&systemeid=" + spec.ssId
-                + "&recherche=" + enc(query);
-        byte[] data = httpGet(url, 18000);
-        if (data == null || data.length == 0) return null;
-        JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
-        JSONObject resp = root.optJSONObject("response");
-        JSONArray jeux = resp != null ? resp.optJSONArray("jeux") : null;
-        if (jeux == null || jeux.length() == 0) return null;
-        return jeux.optJSONObject(0);
+    private static String fetchBestMediaUrl(String url, String key) throws Exception {
+        HttpResp r = apiGet(url, key, 12000);
+        if (r.code != 200 || r.body == null) return null;
+        JSONObject root = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+        if (!root.optBoolean("success", false)) return null;
+        JSONArray data = root.optJSONArray("data");
+        if (data == null || data.length() == 0) return null;
+
+        JSONObject best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (int i = 0; i < data.length(); i++) {
+            JSONObject m = data.optJSONObject(i);
+            if (m == null) continue;
+            if (m.optBoolean("nsfw", false) || m.optBoolean("humor", false)) continue;
+            int sc = m.optInt("score", 0);
+            if (best == null || sc > bestScore) {
+                best = m;
+                bestScore = sc;
+            }
+        }
+        if (best == null) best = data.optJSONObject(0);
+        if (best == null) return null;
+        // Prefere thumb (mais leve e rapido no download) ou url original
+        String thumb = best.optString("thumb", "");
+        if (!thumb.isEmpty()) return thumb;
+        String orig = best.optString("url", "");
+        return orig.isEmpty() ? null : orig;
+    }
+
+    private static List<String> tokens(String s) {
+        String norm = Normalizer.normalize(s, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ")
+                .trim();
+        List<String> out = new ArrayList<>();
+        if (norm.isEmpty()) return out;
+        for (String w : norm.split(" ")) {
+            if (!w.isEmpty() && !w.equals("the") && !w.equals("a")) out.add(w);
+        }
+        return out;
     }
 
     private static File saveImage(File dir, RomStore.Game game, byte[] raw, int maxPx, boolean png) {
@@ -246,60 +262,8 @@ public final class Scraper {
         }
     }
 
-    private static String pickRegionText(JSONArray arr, String[] prefs) {
-        if (arr == null || arr.length() == 0) return null;
-        for (String reg : prefs) {
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null && reg.equalsIgnoreCase(o.optString("region"))) {
-                    String t = o.optString("text", "").trim();
-                    if (!t.isEmpty()) return t;
-                }
-            }
-        }
-        JSONObject first = arr.optJSONObject(0);
-        return first != null ? first.optString("text", "").trim() : null;
-    }
-
-    private static String pickLangText(JSONArray arr, String[] langs) {
-        if (arr == null || arr.length() == 0) return null;
-        for (String lang : langs) {
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null && lang.equalsIgnoreCase(o.optString("langue"))) {
-                    String t = o.optString("text", "").trim();
-                    if (!t.isEmpty()) return t;
-                }
-            }
-        }
-        JSONObject first = arr.optJSONObject(0);
-        return first != null ? first.optString("text", "").trim() : null;
-    }
-
-    /** Seleciona midia pela prioridade USA > JP > WORLD > EU. */
-    private static String pickMediaUrl(JSONArray medias, String type) {
-        if (medias == null) return null;
-        for (String r : REGION_PRIORITY) {
-            for (int i = 0; i < medias.length(); i++) {
-                JSONObject m = medias.optJSONObject(i);
-                if (m != null && type.equals(m.optString("type")) && r.equalsIgnoreCase(m.optString("region"))) {
-                    String u = m.optString("url", "");
-                    if (!u.isEmpty()) return u;
-                }
-            }
-        }
-        for (int i = 0; i < medias.length(); i++) {
-            JSONObject m = medias.optJSONObject(i);
-            if (m != null && type.equals(m.optString("type"))) {
-                String u = m.optString("url", "");
-                if (!u.isEmpty()) return u;
-            }
-        }
-        return null;
-    }
-
-    private static String enc(String s) throws Exception {
-        return URLEncoder.encode(s, "UTF-8");
+    private static String encPath(String s) throws Exception {
+        return URLEncoder.encode(s, "UTF-8").replace("+", "%20");
     }
 
     private static final class HttpResp {
@@ -312,17 +276,13 @@ public final class Scraper {
         }
     }
 
-    private static byte[] httpGet(String urlStr, int timeoutMs) throws Exception {
-        HttpResp r = httpGetRaw(urlStr, timeoutMs);
-        return r.code == 200 ? r.body : null;
-    }
-
-    private static HttpResp httpGetRaw(String urlStr, int timeoutMs) throws Exception {
+    private static HttpResp apiGet(String urlStr, String apiKey, int timeoutMs) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setInstanceFollowRedirects(true);
         conn.setConnectTimeout(timeoutMs);
         conn.setReadTimeout(timeoutMs);
         conn.setRequestProperty("User-Agent", UA);
+        conn.setRequestProperty("Authorization", "Bearer " + apiKey);
         try {
             int code = conn.getResponseCode();
             InputStream stream = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
@@ -338,15 +298,22 @@ public final class Scraper {
         }
     }
 
-    private static String crc32(File f) {
-        try (FileInputStream in = new FileInputStream(f)) {
-            CRC32 crc = new CRC32();
-            byte[] buf = new byte[32768];
-            int n;
-            while ((n = in.read(buf)) > 0) crc.update(buf, 0, n);
-            return String.format(Locale.US, "%08X", crc.getValue());
-        } catch (Throwable t) {
-            return null;
+    private static byte[] downloadBytes(String urlStr, int timeoutMs) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setInstanceFollowRedirects(true);
+        conn.setConnectTimeout(timeoutMs);
+        conn.setReadTimeout(timeoutMs);
+        conn.setRequestProperty("User-Agent", UA);
+        try {
+            if (conn.getResponseCode() != 200) return null;
+            try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                return out.toByteArray();
+            }
+        } finally {
+            conn.disconnect();
         }
     }
 }

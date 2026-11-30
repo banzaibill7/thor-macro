@@ -593,7 +593,7 @@ final class PlatformsView {
                 "ATUALIZAR BIBLIOTECA",
                 "AUTO-DETECTAR PASTA DE ROMS (+)",
                 "ESCOLHER PLATAFORMAS",
-                "CONTA SCREENSCRAPER"
+                "CONFIGURAR SCRAPER"
         };
         Ui.menu(a, "PLATAFORMAS", items, which -> {
             switch (which) {
@@ -706,7 +706,7 @@ final class PlatformsView {
                 scraping.get() ? "PARAR SCRAPER" : "BAIXAR CAPAS (SCRAPER)",
                 "PASTAS DE ROMS",
                 "ESCOLHER EMULADOR",
-                "CONTA SCREENSCRAPER"
+                "CONFIGURAR SCRAPER"
         };
         Ui.menu(a, spec.name, items, which -> {
             switch (which) {
@@ -890,8 +890,8 @@ final class PlatformsView {
     }
 
     private void startScrapingAll(Platforms.Spec spec) {
-        if (!Prefs.getBool(a, Scraper.PREF_SS_VERIFIED, false)) {
-            Ui.toast(a, "Conecte e verifique sua conta ScreenScraper em Ajustes > Scraper");
+        if (!Prefs.getBool(a, Scraper.PREF_SGDB_VERIFIED, false)) {
+            Ui.toast(a, "Configure e verifique sua API Key do SteamGridDB em Ajustes > Scraper");
             a.openScraperSection();
             return;
         }
