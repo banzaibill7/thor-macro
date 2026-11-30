@@ -53,6 +53,7 @@ public class LauncherActivity extends Activity {
     }
 
     private static final int[] DOCK_ICONS = {Ui.ICON_HOME, Ui.ICON_TASKS, Ui.ICON_GEAR};
+    private static final String[] TAB_TITLES = {"Home", "Tasks", "Configs"};
 
     private Tab[] tabs;
     private AppsTab appsTab;
@@ -63,7 +64,10 @@ public class LauncherActivity extends Activity {
     private FrameLayout content;
     private int current = -1;
     private boolean notifOpen;
-    private TextView clock, battery, wifi, shizuku;
+    private TextView screenTitle, clock;
+    private ShizukuStatusView shizukuIcon;
+    private WifiStatusView wifiIcon;
+    private BatteryStatusView batteryIcon;
     private boolean created;
     private boolean ltDown, rtDown;
     private long lastLtMs, lastRtMs;
@@ -102,21 +106,27 @@ public class LauncherActivity extends Activity {
         int pad = Ui.dp(this, 8);
         root.setPadding(pad, Ui.dp(this, 6), pad, Ui.dp(this, 6));
 
-        // Barra de status minimalista translucida (bloqueada para D-pad: toque em THOR MACRO abre/fecha notificacoes)
+        // Barra de status minimalista translucida (toque no titulo abre/fecha notificacoes)
         LinearLayout bar = Ui.hbox(this);
         bar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         bar.setBackground(null);
         bar.setPadding(Ui.dp(this, 6), Ui.dp(this, 3), Ui.dp(this, 6), Ui.dp(this, 4));
-        TextView brand = Ui.text(this, "THOR MACRO", 9.5f, Ui.C0);
-        brand.setTypeface(Ui.fontBold);
-        brand.setLetterSpacing(0.08f);
-        brand.setOnClickListener(v -> toggleNotif());
-        brand.setFocusable(false);
-        brand.setFocusableInTouchMode(false);
-        bar.addView(brand, Ui.lpw(1));
-        shizuku = statusText(bar);
-        wifi = statusText(bar);
-        battery = statusText(bar);
+        screenTitle = Ui.text(this, "Home", 10.5f, Ui.C0);
+        screenTitle.setTypeface(Ui.fontBold);
+        screenTitle.setOnClickListener(v -> toggleNotif());
+        screenTitle.setFocusable(false);
+        screenTitle.setFocusableInTouchMode(false);
+        bar.addView(screenTitle, Ui.lpw(1));
+
+        shizukuIcon = new ShizukuStatusView(this);
+        bar.addView(shizukuIcon, Ui.margins(new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18)), this, 8, 0, 0, 0));
+
+        wifiIcon = new WifiStatusView(this);
+        bar.addView(wifiIcon, Ui.margins(new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 18)), this, 8, 0, 0, 0));
+
+        batteryIcon = new BatteryStatusView(this);
+        bar.addView(batteryIcon, Ui.margins(new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 18)), this, 8, 0, 0, 0));
+
         clock = statusText(bar);
         root.addView(bar, Ui.lp(Ui.MATCH, Ui.WRAP));
 
@@ -362,9 +372,19 @@ public class LauncherActivity extends Activity {
         setNotifOpen(!notifOpen);
     }
 
+    private void updateHeaderTitle() {
+        if (screenTitle == null) return;
+        if (notifOpen) {
+            screenTitle.setText("Avisos");
+        } else if (current >= 0 && current < TAB_TITLES.length) {
+            screenTitle.setText(TAB_TITLES[current]);
+        }
+    }
+
     public void setNotifOpen(boolean open) {
         if (!created || notifOpen == open) return;
         notifOpen = open;
+        updateHeaderTitle();
         if (open) {
             if (current >= 0) tabs[current].onHide();
             dockWrap.setVisibility(View.GONE);
@@ -407,6 +427,7 @@ public class LauncherActivity extends Activity {
             tabButtons[current].setSelected(false);
         }
         current = idx;
+        updateHeaderTitle();
         tabButtons[idx].setSelected(true);
         tabs[idx].view().setVisibility(View.VISIBLE);
         tabs[idx].onShow();
@@ -438,8 +459,8 @@ public class LauncherActivity extends Activity {
             }
         } catch (Throwable ignored) {
         }
-        wifi.setText(connected ? "WIFI:OK" : on ? "WIFI:ON" : "WIFI:--");
-        shizuku.setText(Sh.ready() ? "SZK:OK" : Sh.binderAlive() ? "SZK:??" : "SZK:--");
+        if (wifiIcon != null) wifiIcon.setConnected(connected);
+        if (shizukuIcon != null) shizukuIcon.setGranted(Sh.ready());
     }
 
     private void updateBattery(Intent i) {
@@ -447,8 +468,10 @@ public class LauncherActivity extends Activity {
         int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
         int plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
-        int pct = scale > 0 ? level * 100 / scale : level;
-        battery.setText((plugged != 0 ? "+" : "") + pct + "%");
+        int status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        int pct = scale > 0 ? Math.max(0, Math.min(100, level * 100 / scale)) : Math.max(0, level);
+        boolean charging = plugged != 0 || status == BatteryManager.BATTERY_STATUS_CHARGING;
+        if (batteryIcon != null) batteryIcon.setBattery(pct, charging);
     }
 
     // ------------------------------------------------------------------ acoes compartilhadas
@@ -591,5 +614,200 @@ public class LauncherActivity extends Activity {
         }
         Ui.toast(this, "Precisa do Shizuku (ou de CONFIGURAR PERMISSOES)");
         return false;
+    }
+
+    // ------------------------------------------------------------------ icones do cabecalho
+
+    /** Icone de acesso Shizuku: certinho dentro de circulo quando permitido, X dentro de circulo caso contrario. */
+    private static final class ShizukuStatusView extends View {
+        private final android.graphics.Paint ringPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint markPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private boolean granted;
+
+        ShizukuStatusView(Context c) {
+            super(c);
+            ringPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            markPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            markPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            markPaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+        }
+
+        void setGranted(boolean ok) {
+            if (granted != ok) {
+                granted = ok;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            float size = Math.min(getWidth(), getHeight());
+            if (size <= 2f) return;
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            float r = size * 0.42f;
+            float sw = Math.max(1.6f, size * 0.11f);
+            int color = granted ? 0xFFF2FAFF : 0x5596B4D8;
+            ringPaint.setStrokeWidth(sw);
+            ringPaint.setColor(color);
+            cv.drawCircle(cx, cy, r, ringPaint);
+
+            markPaint.setStrokeWidth(sw * 1.05f);
+            markPaint.setColor(granted ? 0xFF7CEEFF : 0x6696B4D8);
+            if (granted) {
+                android.graphics.Path p = new android.graphics.Path();
+                p.moveTo(cx - r * 0.42f, cy + r * 0.02f);
+                p.lineTo(cx - r * 0.10f, cy + r * 0.36f);
+                p.lineTo(cx + r * 0.46f, cy - r * 0.32f);
+                cv.drawPath(p, markPaint);
+            } else {
+                float d = r * 0.36f;
+                cv.drawLine(cx - d, cy - d, cx + d, cy + d, markPaint);
+                cv.drawLine(cx + d, cy - d, cx - d, cy + d, markPaint);
+            }
+        }
+    }
+
+    /** Icone de Wi-Fi: aceso quando conectado, escuro quando desconectado. */
+    private static final class WifiStatusView extends View {
+        private final android.graphics.Paint arcPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint dotPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF oval = new android.graphics.RectF();
+        private boolean connected;
+
+        WifiStatusView(Context c) {
+            super(c);
+            arcPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            arcPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            dotPaint.setStyle(android.graphics.Paint.Style.FILL);
+        }
+
+        void setConnected(boolean on) {
+            if (connected != on) {
+                connected = on;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 2f || h <= 2f) return;
+            float cx = w * 0.5f;
+            float baseY = h * 0.80f;
+            float maxR = Math.min(w * 0.52f, h * 0.68f);
+            int color = connected ? 0xFFF4FAFF : 0x448CA8CC;
+            arcPaint.setColor(color);
+            arcPaint.setStrokeWidth(Math.max(1.6f, h * 0.10f));
+            dotPaint.setColor(color);
+
+            float[] radii = {maxR, maxR * 0.66f, maxR * 0.34f};
+            for (float r : radii) {
+                oval.set(cx - r, baseY - r, cx + r, baseY + r);
+                cv.drawArc(oval, -135f, 90f, false, arcPaint);
+            }
+            cv.drawCircle(cx, baseY, Math.max(1.6f, h * 0.08f), dotPaint);
+        }
+    }
+
+    /** Icone de bateria com barra de energia interna (verde ao carregar) e porcentagem numerica dentro (sem %). */
+    private static final class BatteryStatusView extends View {
+        private final android.graphics.Paint borderPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint fillPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint textDark = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint textLight = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF bodyRect = new android.graphics.RectF();
+        private final android.graphics.RectF innerRect = new android.graphics.RectF();
+        private final android.graphics.RectF nubRect = new android.graphics.RectF();
+        private final android.graphics.Path innerClip = new android.graphics.Path();
+        private int pct = 100;
+        private boolean charging;
+
+        BatteryStatusView(Context c) {
+            super(c);
+            borderPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            borderPaint.setColor(0xD8E8F4FF);
+            fillPaint.setStyle(android.graphics.Paint.Style.FILL);
+
+            android.graphics.Typeface tf = Ui.fontBold != null ? Ui.fontBold : android.graphics.Typeface.DEFAULT_BOLD;
+            textDark.setTypeface(tf);
+            textDark.setTextAlign(android.graphics.Paint.Align.CENTER);
+            textDark.setColor(0xFF071122);
+
+            textLight.setTypeface(tf);
+            textLight.setTextAlign(android.graphics.Paint.Align.CENTER);
+            textLight.setColor(0xFFF4FAFF);
+        }
+
+        void setBattery(int percent, boolean isCharging) {
+            int p = Math.max(0, Math.min(100, percent));
+            if (pct != p || charging != isCharging) {
+                pct = p;
+                charging = isCharging;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 6f || h <= 6f) return;
+
+            float sw = Math.max(1.4f, h * 0.09f);
+            float nubW = Math.max(2.5f, w * 0.08f);
+            float nubH = h * 0.44f;
+            float bodyR = Math.max(3f, h * 0.22f);
+
+            bodyRect.set(sw * 0.5f, sw * 0.5f + h * 0.08f, w - nubW - sw, h - sw * 0.5f - h * 0.08f);
+            borderPaint.setStrokeWidth(sw);
+            borderPaint.setColor(charging ? 0xEE5BF5A8 : 0xCCE2F0FF);
+            cv.drawRoundRect(bodyRect, bodyR, bodyR, borderPaint);
+
+            // Terminal positivo (ponta da pilha)
+            fillPaint.setColor(charging ? 0xEE5BF5A8 : 0xCCE2F0FF);
+            nubRect.set(bodyRect.right + sw * 0.5f, h * 0.5f - nubH * 0.5f, w, h * 0.5f + nubH * 0.5f);
+            cv.drawRoundRect(nubRect, nubW * 0.45f, nubW * 0.45f, fillPaint);
+
+            // Area interna da barra de energia
+            float pad = sw * 1.15f;
+            innerRect.set(bodyRect.left + pad, bodyRect.top + pad, bodyRect.right - pad, bodyRect.bottom - pad);
+            float fillRight = innerRect.left + innerRect.width() * (pct / 100f);
+            innerClip.reset();
+            innerClip.addRoundRect(innerRect, Math.max(1.5f, bodyR - pad), Math.max(1.5f, bodyR - pad),
+                    android.graphics.Path.Direction.CW);
+
+            int barColor = charging ? 0xFF22C55E : (pct <= 15 ? 0xFFEF4444 : 0xFF8BE2FF);
+            fillPaint.setColor(barColor);
+            if (fillRight > innerRect.left) {
+                cv.save();
+                cv.clipPath(innerClip);
+                cv.drawRect(innerRect.left, innerRect.top, fillRight, innerRect.bottom, fillPaint);
+                cv.restore();
+            }
+
+            // Numero sem simbolo de porcentagem centralizado dentro da bateria
+            String num = String.valueOf(pct);
+            float ts = bodyRect.height() * 0.72f;
+            textDark.setTextSize(ts);
+            textLight.setTextSize(ts);
+            android.graphics.Paint.FontMetrics fm = textDark.getFontMetrics();
+            float tx = bodyRect.centerX();
+            float ty = bodyRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+
+            if (fillRight > innerRect.left) {
+                cv.save();
+                cv.clipRect(innerRect.left, bodyRect.top, fillRight, bodyRect.bottom);
+                cv.drawText(num, tx, ty, textDark);
+                cv.restore();
+            }
+            if (fillRight < innerRect.right) {
+                cv.save();
+                cv.clipRect(fillRight, bodyRect.top, bodyRect.right, bodyRect.bottom);
+                cv.drawText(num, tx, ty, textLight);
+                cv.restore();
+            }
+        }
     }
 }

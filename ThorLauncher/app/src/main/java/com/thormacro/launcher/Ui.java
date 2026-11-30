@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -15,10 +16,12 @@ import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -424,13 +427,15 @@ public final class Ui {
         }
     }
 
-    // ---------- Caixa com cursor Outer Glow luminoso ----------
+    // ---------- Caixa com cursor Outer Glow suave e brilho radial giratorio ----------
 
     private static final class GlowBoxDrawable extends Drawable {
+        private static final long PERIOD_MS = 2600L;
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix rotMatrix = new Matrix();
         private final int glowColor;
         private final int radius;
         private final int glowPad;
@@ -439,6 +444,9 @@ public final class Ui {
         private final RectF ring = new RectF();
         private final RectF glossRect = new RectF();
         private final Path clipPath = new Path();
+        private SweepGradient sweepOuter;
+        private SweepGradient sweepRim;
+        private final Runnable tick = this::invalidateSelf;
 
         GlowBoxDrawable(int fillColor, int glowColor, int radius, int glowPad, boolean glossy) {
             this.glowColor = glowColor;
@@ -449,7 +457,6 @@ public final class Ui {
             fillPaint.setColor(fillColor);
             glowPaint.setStyle(Paint.Style.STROKE);
             rimPaint.setStyle(Paint.Style.STROKE);
-            rimPaint.setColor(0xF0F4FCFF);
             glossPaint.setStyle(Paint.Style.FILL);
         }
 
@@ -460,28 +467,74 @@ public final class Ui {
             inner.set(b.left + p, b.top + p, b.right - p, b.bottom - p);
             clipPath.reset();
             clipPath.addRoundRect(inner, radius, radius, Path.Direction.CW);
+            float cx = inner.centerX();
+            float cy = inner.centerY();
+            int rgb = glowColor & 0x00FFFFFF;
+            // Gradiente radial (sweep) suave para o halo externo
+            sweepOuter = new SweepGradient(cx, cy,
+                    new int[]{
+                            (0x52 << 24) | 0xE6FAFF,
+                            (0x36 << 24) | rgb,
+                            (0x12 << 24) | rgb,
+                            (0x28 << 24) | 0x8B7CFF,
+                            (0x12 << 24) | rgb,
+                            (0x52 << 24) | 0xE6FAFF
+                    },
+                    new float[]{0f, 0.16f, 0.42f, 0.62f, 0.84f, 1f});
+            // Gradiente radial giratorio para a borda luminosa principal
+            sweepRim = new SweepGradient(cx, cy,
+                    new int[]{
+                            0xE8FFFFFF,
+                            (0xAA << 24) | rgb,
+                            (0x38 << 24) | rgb,
+                            (0x78 << 24) | 0x9BB8FF,
+                            (0x38 << 24) | rgb,
+                            0xE8FFFFFF
+                    },
+                    new float[]{0f, 0.14f, 0.40f, 0.60f, 0.82f, 1f});
             if (glossy && inner.height() > 2) {
                 glossRect.set(inner.left, inner.top, inner.right, inner.top + inner.height() * 0.5f);
                 glossPaint.setShader(new LinearGradient(0, glossRect.top, 0, glossRect.bottom,
-                        0x44FFFFFF, 0x04FFFFFF, Shader.TileMode.CLAMP));
+                        0x38FFFFFF, 0x04FFFFFF, Shader.TileMode.CLAMP));
             }
         }
 
         @Override
+        public boolean setVisible(boolean visible, boolean restart) {
+            boolean changed = super.setVisible(visible, restart);
+            if (!visible) {
+                unscheduleSelf(tick);
+            } else {
+                invalidateSelf();
+            }
+            return changed;
+        }
+
+        @Override
         public void draw(Canvas canvas) {
-            int rgb = glowColor & 0x00FFFFFF;
-            // Halo difuso Outer Glow em 4 camadas suaves (100% hardware-accelerated)
-            int[] alphas = {0x16, 0x2C, 0x4E, 0x88};
-            float[] spreads = {glowPad * 0.95f, glowPad * 0.65f, glowPad * 0.38f, glowPad * 0.16f};
-            float[] widths = {glowPad * 0.75f, glowPad * 0.55f, glowPad * 0.42f, glowPad * 0.28f};
-            for (int i = 0; i < alphas.length; i++) {
-                glowPaint.setColor((alphas[i] << 24) | rgb);
-                glowPaint.setStrokeWidth(Math.max(1.5f, widths[i]));
-                float sp = spreads[i];
-                ring.set(inner.left - sp * 0.5f, inner.top - sp * 0.5f,
-                        inner.right + sp * 0.5f, inner.bottom + sp * 0.5f);
-                float rr = radius + sp * 0.4f;
-                canvas.drawRoundRect(ring, rr, rr, glowPaint);
+            long now = SystemClock.uptimeMillis();
+            float angle = ((now % PERIOD_MS) / (float) PERIOD_MS) * 360f;
+            float cx = inner.centerX();
+            float cy = inner.centerY();
+
+            // Halo externo difuso mais sutil + brilho radial giratorio
+            if (sweepOuter != null) {
+                rotMatrix.setRotate(angle, cx, cy);
+                sweepOuter.setLocalMatrix(rotMatrix);
+                glowPaint.setShader(sweepOuter);
+                float[] spreads = {glowPad * 0.90f, glowPad * 0.55f, glowPad * 0.26f};
+                float[] widths = {glowPad * 0.65f, glowPad * 0.45f, glowPad * 0.28f};
+                int[] layerAlphas = {85, 140, 210};
+                for (int i = 0; i < spreads.length; i++) {
+                    glowPaint.setAlpha(layerAlphas[i]);
+                    glowPaint.setStrokeWidth(Math.max(1.2f, widths[i]));
+                    float sp = spreads[i];
+                    ring.set(inner.left - sp * 0.5f, inner.top - sp * 0.5f,
+                            inner.right + sp * 0.5f, inner.bottom + sp * 0.5f);
+                    float rr = radius + sp * 0.38f;
+                    canvas.drawRoundRect(ring, rr, rr, glowPaint);
+                }
+                glowPaint.setShader(null);
             }
 
             if (Color.alpha(fillPaint.getColor()) > 0) {
@@ -494,9 +547,20 @@ public final class Ui {
                 }
             }
 
-            // Borda luminosa nitida
-            rimPaint.setStrokeWidth(Math.max(2f, glowPad * 0.34f));
-            canvas.drawRoundRect(inner, radius, radius, rimPaint);
+            // Borda fina luminosa com ponto de brilho girando em volta do cursor
+            if (sweepRim != null) {
+                rotMatrix.setRotate(angle, cx, cy);
+                sweepRim.setLocalMatrix(rotMatrix);
+                rimPaint.setShader(sweepRim);
+                rimPaint.setStrokeWidth(Math.max(1.8f, glowPad * 0.30f));
+                canvas.drawRoundRect(inner, radius, radius, rimPaint);
+                rimPaint.setShader(null);
+            }
+
+            if (isVisible()) {
+                unscheduleSelf(tick);
+                scheduleSelf(tick, now + 16L);
+            }
         }
 
         @Override

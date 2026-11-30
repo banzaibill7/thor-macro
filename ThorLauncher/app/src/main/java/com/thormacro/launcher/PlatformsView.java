@@ -54,7 +54,6 @@ final class PlatformsView {
     private final LinearLayoutManager carouselLm;
     private final PlatAdapter platAdapter = new PlatAdapter();
     private final LinearLayout emptyBox;
-    private final TextView counter, prevB, nextB;
     private final List<Platforms.Spec> enabledSpecs = new ArrayList<>();
     private final Map<String, Integer> gameCounts = new HashMap<>();
     private int cardWidthPx;
@@ -90,7 +89,7 @@ final class PlatformsView {
         platPane.setClipChildren(false);
         platPane.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), Ui.dp(a, 2));
 
-        cardWidthPx = Ui.dp(a, 184);
+        cardWidthPx = Ui.dp(a, 152);
         carousel = new RecyclerView(a);
         carouselLm = new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false);
         carousel.setLayoutManager(carouselLm);
@@ -142,37 +141,6 @@ final class PlatformsView {
         body.addView(emptyBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         platPane.addView(body, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
-
-        LinearLayout navBar = Ui.hbox(a);
-        navBar.setGravity(Gravity.CENTER_VERTICAL);
-        navBar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-
-        prevB = Ui.button(a, "\u25C0", v -> stepCarousel(-1));
-        prevB.setPadding(Ui.dp(a, 14), Ui.dp(a, 7), Ui.dp(a, 14), Ui.dp(a, 7));
-        prevB.setFocusable(false);
-        prevB.setFocusableInTouchMode(false);
-
-        counter = Ui.text(a, "", 8, Ui.C0);
-        counter.setGravity(Gravity.CENTER);
-
-        nextB = Ui.button(a, "\u25B6", v -> stepCarousel(1));
-        nextB.setPadding(Ui.dp(a, 14), Ui.dp(a, 7), Ui.dp(a, 14), Ui.dp(a, 7));
-        nextB.setFocusable(false);
-        nextB.setFocusableInTouchMode(false);
-
-        TextView legend = Ui.text(a, "Sel.: Edit", 8, Ui.C1);
-        legend.setPadding(Ui.dp(a, 8), Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6));
-        legend.setFocusable(false);
-        legend.setFocusableInTouchMode(false);
-        legend.setClickable(true);
-        legend.setOnClickListener(v -> showPlatformsMenu());
-
-        navBar.addView(prevB, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 0, 0, 4, 0));
-        navBar.addView(counter, Ui.lpw(1));
-        navBar.addView(nextB, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 4, 0, 6, 0));
-        navBar.addView(legend, Ui.lp(Ui.WRAP, Ui.WRAP));
-        platPane.addView(navBar, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 6, 0, 0));
-
         root.addView(platPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         // ==================== NIVEL 2: JOGOS DA PLATAFORMA (NSO x PS5) ====================
@@ -350,11 +318,7 @@ final class PlatformsView {
                 boolean empty = enabledSpecs.isEmpty();
                 emptyBox.setVisibility(empty ? View.VISIBLE : View.GONE);
                 carousel.setVisibility(empty ? View.GONE : View.VISIBLE);
-                prevB.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
-                nextB.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
-                if (empty) {
-                    counter.setText("");
-                } else {
+                if (!empty) {
                     if (centeredPos >= enabledSpecs.size()) centeredPos = enabledSpecs.size() - 1;
                     if (centeredPos < 0) centeredPos = 0;
                     carousel.post(() -> {
@@ -366,18 +330,13 @@ final class PlatformsView {
         });
     }
 
-    private void stepCarousel(int delta) {
-        if (enabledSpecs.isEmpty()) return;
-        int next = Math.max(0, Math.min(enabledSpecs.size() - 1, centeredPos + delta));
-        if (next != centeredPos) carousel.smoothScrollToPosition(next);
-    }
-
     private void updateCarouselVisuals() {
         if (enabledSpecs.isEmpty() || carousel.getWidth() == 0) return;
         float density = a.getResources().getDisplayMetrics().density;
-        float camDist = 7500f * density;
-        float arcDrop = Ui.dp(a, 44);
-        float zDepth = Ui.dp(a, 40);
+        float camDist = 6500f * density;
+        float arcDrop = Ui.dp(a, 24);
+        float zDepth = Ui.dp(a, 48);
+        float pullIn = Ui.dp(a, 18);
         int centerX = carousel.getWidth() / 2;
         int bestPos = centeredPos;
         float bestDist = Float.MAX_VALUE;
@@ -385,23 +344,25 @@ final class PlatformsView {
             View child = carousel.getChildAt(i);
             float childCenter = (child.getLeft() + child.getRight()) * 0.5f;
             float signed = (childCenter - centerX) / Math.max(1f, cardWidthPx);
-            float clamped = Math.max(-2.0f, Math.min(2.0f, signed));
+            float clamped = Math.max(-2.2f, Math.min(2.2f, signed));
             float abs = Math.abs(clamped);
 
-            // Rotacao 3D em torno de um eixo vertical invisivel atras das opcoes (efeito esfera)
+            // Rotacao 3D PARA DENTRO da tela (esfera convexa girando ao redor de um eixo atras)
             child.setCameraDistance(camDist);
             child.setPivotX(child.getWidth() * 0.5f);
             child.setPivotY(child.getHeight() * 0.5f);
-            child.setRotationY(-clamped * 34f);
+            child.setRotationY(clamped * 38f);
 
-            double rad = Math.toRadians(Math.min(62f, abs * 34f));
+            // Aproxima lateralmente os itens conforme curvam para dentro da tela
+            child.setTranslationX(-clamped * Math.min(1.5f, abs) * pullIn);
+            double rad = Math.toRadians(Math.min(68f, abs * 38f));
             child.setTranslationY((float) ((1.0 - Math.cos(rad)) * arcDrop));
             child.setTranslationZ(-abs * zDepth);
 
-            float scale = Math.max(0.68f, 1.0f - 0.17f * Math.min(1.6f, abs));
+            float scale = Math.max(0.66f, 1.0f - 0.16f * Math.min(1.6f, abs));
             child.setScaleX(scale);
             child.setScaleY(scale);
-            child.setAlpha(Math.max(0.32f, 1.0f - 0.42f * Math.min(1.25f, abs)));
+            child.setAlpha(Math.max(0.30f, 1.0f - 0.38f * Math.min(1.35f, abs)));
 
             float dist = Math.abs(centerX - childCenter);
             int pos = carousel.getChildAdapterPosition(child);
@@ -411,7 +372,6 @@ final class PlatformsView {
             }
         }
         centeredPos = bestPos;
-        counter.setText((centeredPos + 1) + " / " + enabledSpecs.size());
     }
 
     // ==================== ABRIR / FECHAR PLATAFORMA ====================
@@ -994,56 +954,51 @@ final class PlatformsView {
         @NonNull
         @Override
         public PlatVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            LinearLayout card = Ui.vbox(a);
-            card.setGravity(Gravity.CENTER);
-            card.setBackground(Ui.outerGlowOnlyBg(a, 24));
+            // Container ocupa a altura da area, centralizando verticalmente o card quadrado do icone
+            FrameLayout slot = new FrameLayout(a);
+            slot.setClipChildren(false);
+            RecyclerView.LayoutParams slp = new RecyclerView.LayoutParams(cardWidthPx, Ui.MATCH);
+            slot.setLayoutParams(slp);
+
+            FrameLayout card = new FrameLayout(a);
+            card.setBackground(Ui.outerGlowOnlyBg(a, 22));
             card.setFocusable(true);
             card.setClickable(true);
-            int p = Ui.dp(a, 12);
-            card.setPadding(p, p, p, p);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(cardWidthPx, Ui.MATCH);
-            int m = Ui.dp(a, 4);
-            lp.setMargins(m, Ui.dp(a, 6), m, Ui.dp(a, 6));
-            card.setLayoutParams(lp);
+            int glowPad = Ui.dp(a, 6);
+            card.setPadding(glowPad, glowPad, glowPad, glowPad);
+
+            int tileSize = cardWidthPx - Ui.dp(a, 4);
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(tileSize, tileSize, Gravity.CENTER);
+            slot.addView(card, clp);
 
             ImageView iv = new ImageView(a);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 134), Ui.dp(a, 134)));
+            iv.setScaleType(ImageView.ScaleType.FIT_XY);
+            card.addView(iv, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-            TextView tv = Ui.text(a, "", 10, Ui.C0);
-            tv.setTypeface(Ui.fontBold);
-            tv.setGravity(Gravity.CENTER);
-            tv.setMaxLines(2);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-            tlp.topMargin = Ui.dp(a, 10);
-            card.addView(tv, tlp);
+            TextView tv = Ui.text(a, "", 8, Ui.C0);
+            tv.setVisibility(View.GONE);
+            card.addView(tv, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
 
-            TextView sub = Ui.text(a, "", 7.5f, Ui.C1);
-            sub.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-            slp.topMargin = Ui.dp(a, 4);
-            card.addView(sub, slp);
+            TextView sub = Ui.text(a, "", 7, Ui.C1);
+            sub.setVisibility(View.GONE);
+            card.addView(sub, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
 
-            return new PlatVH(card, iv, tv, sub);
+            return new PlatVH(slot, iv, tv, sub);
         }
 
         @Override
         public void onBindViewHolder(@NonNull PlatVH h, int pos) {
             Platforms.Spec s = enabledSpecs.get(pos);
             h.badge.setImageBitmap(Platforms.badgeBitmap(a, s));
-            h.name.setText(s.name);
-            List<String> dirs = RomStore.foldersFor(a, s.id);
-            int cnt = gameCounts.containsKey(s.id) ? gameCounts.get(s.id) : 0;
-            h.sub.setText((dirs.isEmpty() && cnt == 0) ? "SEM PASTA" : (cnt + " JOGOS"));
+            View card = ((ViewGroup) h.itemView).getChildAt(0);
 
-            h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
+            card.setOnFocusChangeListener((v, hasFocus) -> {
                 if (hasFocus) {
                     int p = h.getBindingAdapterPosition();
                     if (p != RecyclerView.NO_POSITION) carousel.smoothScrollToPosition(p);
                 }
             });
-            h.itemView.setOnClickListener(v -> {
+            card.setOnClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
                 if (p == RecyclerView.NO_POSITION) return;
                 if (p != centeredPos && v.isInTouchMode()) {
@@ -1052,12 +1007,12 @@ final class PlatformsView {
                     openPlatform(enabledSpecs.get(p));
                 }
             });
-            h.itemView.setOnLongClickListener(v -> {
+            card.setOnLongClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
                 if (p != RecyclerView.NO_POSITION) showPlatformQuickMenu(enabledSpecs.get(p));
                 return true;
             });
-            h.itemView.setOnKeyListener((v, keyCode, ev) -> {
+            card.setOnKeyListener((v, keyCode, ev) -> {
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                     if (ev.getAction() == KeyEvent.ACTION_UP) {
                         int p = h.getBindingAdapterPosition();

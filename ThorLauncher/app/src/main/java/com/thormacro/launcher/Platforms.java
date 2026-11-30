@@ -466,31 +466,24 @@ public final class Platforms {
         }
     }
 
-    /** Gera um emblema moderno Y2K / Frutiger Aero (orbe/vidro brilhante com reflexo especular). */
+    /** Gera um emblema moderno Y2K / Frutiger Aero ocupando 100% do frame do card. */
     public static synchronized Bitmap badgeBitmap(Context c, Spec spec) {
         Bitmap cached = BADGE_CACHE.get(spec.id);
         if (cached != null && !cached.isRecycled()) return cached;
 
-        int size = 220;
-        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        int w = 260, h = 260;
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bmp);
         int[] cols = aeroColors(spec.id);
 
-        float cx = size * 0.5f;
-        float cy = size * 0.5f;
-        float pad = 16f;
-        android.graphics.RectF card = new android.graphics.RectF(pad, pad, size - pad, size - pad);
-        float rad = 46f;
+        float cx = w * 0.5f;
+        float cy = h * 0.5f;
+        android.graphics.RectF card = new android.graphics.RectF(2f, 2f, w - 2f, h - 2f);
+        float rad = 38f;
 
-        // Sombra suave inferior
+        // Corpo principal ocupando todo o frame com gradiente Frutiger Aero
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setShader(new android.graphics.RadialGradient(cx, cy + 12f, size * 0.48f,
-                new int[]{(cols[0] & 0x00FFFFFF) | 0x55000000, 0x00000000},
-                new float[]{0.4f, 1f}, android.graphics.Shader.TileMode.CLAMP));
-        cv.drawCircle(cx, cy + 8f, size * 0.48f, p);
-
-        // Corpo principal com gradiente brilhante Frutiger Aero
-        p.setShader(new android.graphics.LinearGradient(pad, pad, size - pad, size - pad,
+        p.setShader(new android.graphics.LinearGradient(0f, 0f, w, h,
                 cols[0], cols[1], android.graphics.Shader.TileMode.CLAMP));
         cv.drawRoundRect(card, rad, rad, p);
 
@@ -500,21 +493,21 @@ public final class Platforms {
         int save = cv.save();
         cv.clipPath(clip);
         Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gloss.setShader(new android.graphics.LinearGradient(0, pad, 0, cy + 16f,
-                0x88FFFFFF, 0x08FFFFFF, android.graphics.Shader.TileMode.CLAMP));
-        android.graphics.RectF oval = new android.graphics.RectF(pad - 36f, pad - 44f, size - pad + 36f, cy + 12f);
+        gloss.setShader(new android.graphics.LinearGradient(0, 0, 0, cy + 18f,
+                0x80FFFFFF, 0x08FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        android.graphics.RectF oval = new android.graphics.RectF(-44f, -54f, w + 44f, cy + 16f);
         cv.drawOval(oval, gloss);
-        // Reflexo sutil inferior (luz rebatida)
-        gloss.setShader(new android.graphics.LinearGradient(0, size - pad - 36f, 0, size - pad,
-                0x00FFFFFF, 0x38FFFFFF, android.graphics.Shader.TileMode.CLAMP));
-        cv.drawRect(pad, size - pad - 36f, size - pad, size - pad, gloss);
+        // Reflexo suave na base
+        gloss.setShader(new android.graphics.LinearGradient(0, h - 52f, 0, h,
+                0x00FFFFFF, 0x30FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRect(0, h - 52f, w, h, gloss);
         cv.restoreToCount(save);
 
         // Borda fina de vidro luminoso
         Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         rim.setStyle(Paint.Style.STROKE);
-        rim.setStrokeWidth(3.5f);
-        rim.setColor(0x90FFFFFF);
+        rim.setStrokeWidth(3f);
+        rim.setColor(0x88FFFFFF);
         cv.drawRoundRect(card, rad, rad, rim);
 
         // Sigla da plataforma centralizada com leve sombra
@@ -522,11 +515,20 @@ public final class Platforms {
         tp.setColor(0xFFFFFFFF);
         tp.setTypeface(Ui.fontBold != null ? Ui.fontBold : Typeface.DEFAULT_BOLD);
         tp.setTextAlign(Paint.Align.CENTER);
-        tp.setTextSize(spec.badge.length() <= 3 ? 54f : spec.badge.length() <= 5 ? 42f : 34f);
-        tp.setShadowLayer(8f, 0f, 3f, 0x88000000);
+        tp.setTextSize(spec.badge.length() <= 3 ? 68f : spec.badge.length() <= 5 ? 52f : 42f);
+        tp.setShadowLayer(10f, 0f, 4f, 0x88000000);
         Paint.FontMetrics fm = tp.getFontMetrics();
-        float textY = cy - (fm.ascent + fm.descent) * 0.5f;
+        float textY = (cy - 10f) - (fm.ascent + fm.descent) * 0.5f;
         cv.drawText(spec.badge, cx, textY, tp);
+
+        // Nome da plataforma integrado na parte inferior do icone
+        Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
+        np.setColor(0xDEFFFFFF);
+        np.setTypeface(Ui.font != null ? Ui.font : Typeface.SANS_SERIF);
+        np.setTextAlign(Paint.Align.CENTER);
+        np.setTextSize(spec.name.length() <= 14 ? 20f : 16.5f);
+        np.setShadowLayer(6f, 0f, 2f, 0x77000000);
+        cv.drawText(spec.name, cx, h - 28f, np);
 
         BADGE_CACHE.put(spec.id, bmp);
         return bmp;
