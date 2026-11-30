@@ -1,7 +1,12 @@
 package com.thormacro.launcher;
 
+import android.content.Context;
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.net.Uri;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -12,15 +17,17 @@ import android.widget.TextView;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Secao SCRAPER dentro da aba AJUSTES (SteamGridDB):
- * - Campo para API Key gratuita do SteamGridDB + botao TESTAR CHAVE ("VERIFICADO" / "FALHA")
+ * - Campo oculto (password) para API Key + atalho PEGAR API KEY + TESTAR CHAVE
  * - Selecao de sistemas habilitados para scraping (com Marcar/Desmarcar Todos)
- * - Iniciar/Parar scraping em lote (Box 2D, Fundo/Screenshot, Marquee)
+ * - Barra de progresso geral com porcentagem que inverte de cor conforme preenche
  * - Deletar todas as capas e comecar do zero
  */
 final class ScraperSection {
@@ -31,6 +38,7 @@ final class ScraperSection {
     private final LinearLayout systemsBox;
     private final LinearLayout systemsList;
     private final TextView toggleAllBtn, startBtn, progressTxt;
+    private final PixelProgressBar progressBar;
 
     private final Set<String> selectedPlats = new HashSet<>();
     private final List<Platforms.Spec> enabledSpecs = new ArrayList<>();
@@ -52,6 +60,7 @@ final class ScraperSection {
         keyEd.setHint("Cole sua API Key (steamgriddb.com)");
         keyEd.setText(Prefs.getString(a, Scraper.PREF_SGDB_KEY, ""));
         keyEd.setSingleLine(true);
+        keyEd.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         keyEd.setTextColor(Ui.C0);
         keyEd.setHintTextColor(Ui.C1);
         keyEd.setTextSize(11);
@@ -81,6 +90,9 @@ final class ScraperSection {
         systemsList = Ui.vbox(a);
         systemsBox.addView(systemsList, Ui.lp(Ui.MATCH, Ui.WRAP));
 
+        progressBar = new PixelProgressBar(a);
+        progressBar.setVisibility(View.GONE);
+
         progressTxt = Ui.text(a, "", 7, Ui.C1);
         progressTxt.setVisibility(View.GONE);
 
@@ -93,7 +105,8 @@ final class ScraperSection {
             }
         });
         systemsBox.addView(startBtn, full(6));
-        systemsBox.addView(progressTxt, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 4, 4, 4));
+        systemsBox.addView(progressBar, Ui.margins(new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(a, 28)), a, 3, 6, 3, 2));
+        systemsBox.addView(progressTxt, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 2, 4, 4));
 
         systemsBox.addView(Ui.button(a, "DELETAR TODAS AS CAPAS", v -> confirmDeleteAll()), full(6));
 
@@ -116,7 +129,7 @@ final class ScraperSection {
             systemsBox.setVisibility(View.VISIBLE);
             rebuildSystemsList();
         } else {
-            loginStatus.setText("STATUS: NAO CONECTADO\nGere sua chave gratis em steamgriddb.com/profile/preferences/api e toque em TESTAR CHAVE.");
+            loginStatus.setText("STATUS: NAO CONECTADO\nToque em PEGAR API KEY, cole a chave acima e toque em TESTAR CHAVE.");
             systemsBox.setVisibility(View.GONE);
         }
     }
@@ -224,29 +237,57 @@ final class ScraperSection {
         cancel.set(false);
         startBtn.setText("PARAR SCRAPING");
         startBtn.setSelected(true);
+        progressBar.setProgress(0f);
+        progressBar.setVisibility(View.VISIBLE);
         progressTxt.setVisibility(View.VISIBLE);
-        progressTxt.setText("Preparando lista de jogos...");
+        progressTxt.setText("Contando jogos nos sistemas selecionados...");
 
         Sh.bg(() -> {
-            int totalOk = 0;
-            int totalProcessed = 0;
+            Map<Platforms.Spec, List<RomStore.Game>> queue = new LinkedHashMap<>();
+            int grandTotal = 0;
             for (Platforms.Spec spec : targets) {
-                if (cancel.get()) break;
                 List<RomStore.Game> games = RomStore.loadCached(a, spec.id);
                 if (games.isEmpty()) games = RomStore.scan(a, spec);
+                queue.put(spec, games);
+                grandTotal += games.size();
+            }
+
+            if (grandTotal == 0) {
+                Sh.main(() -> {
+                    running.set(false);
+                    startBtn.setText("INICIAR SCRAPING");
+                    startBtn.setSelected(false);
+                    progressBar.setVisibility(View.GONE);
+                    progressTxt.setText("Nenhum jogo encontrado nos sistemas marcados.");
+                });
+                return;
+            }
+
+            final int totalAll = grandTotal;
+            int totalOk = 0;
+            int totalProcessed = 0;
+
+            for (Map.Entry<Platforms.Spec, List<RomStore.Game>> entry : queue.entrySet()) {
+                if (cancel.get()) break;
+                Platforms.Spec spec = entry.getKey();
+                List<RomStore.Game> games = entry.getValue();
                 for (int i = 0; i < games.size(); i++) {
                     if (cancel.get()) break;
                     RomStore.Game g = games.get(i);
-                    final int idx = i + 1;
-                    final int total = games.size();
-                    final String label = "[" + spec.badge + "] " + idx + "/" + total + ": " + g.cleanName();
-                    Sh.main(() -> progressTxt.setText("SCRAPING " + label));
+                    final int doneBefore = totalProcessed;
+                    final String label = "[" + spec.badge + "] " + g.cleanName();
+                    Sh.main(() -> {
+                        progressBar.setProgress(doneBefore / (float) totalAll);
+                        progressTxt.setText(label);
+                    });
 
                     boolean hasBox = g.coverPath != null && !g.coverPath.isEmpty() && new File(g.coverPath).isFile();
                     boolean hasSs = g.screenshotPath != null && !g.screenshotPath.isEmpty() && new File(g.screenshotPath).isFile();
                     boolean hasMarq = g.marqueePath != null && !g.marqueePath.isEmpty() && new File(g.marqueePath).isFile();
                     if (hasBox && hasSs && hasMarq) {
                         totalProcessed++;
+                        final int doneAfterSkip = totalProcessed;
+                        Sh.main(() -> progressBar.setProgress(doneAfterSkip / (float) totalAll));
                         continue;
                     }
 
@@ -256,6 +297,8 @@ final class ScraperSection {
                         totalOk++;
                         RomStore.saveCached(a, spec.id, games);
                     }
+                    final int doneAfter = totalProcessed;
+                    Sh.main(() -> progressBar.setProgress(doneAfter / (float) totalAll));
                 }
             }
             final int ok = totalOk;
@@ -265,7 +308,9 @@ final class ScraperSection {
                 running.set(false);
                 startBtn.setText("INICIAR SCRAPING");
                 startBtn.setSelected(false);
-                progressTxt.setText((wasCanceled ? "Cancelado: " : "Concluido: ") + ok + " atualizado(s) de " + proc + " jogo(s).");
+                if (!wasCanceled) progressBar.setProgress(1f);
+                progressTxt.setText((wasCanceled ? "Cancelado: " : "Concluido: ")
+                        + ok + " atualizado(s) de " + proc + " jogo(s).");
                 Ui.toast(a, "Scraper: " + ok + " jogo(s) atualizado(s)");
             });
         });
@@ -277,10 +322,94 @@ final class ScraperSection {
                 RomStore.deleteAllMedia(a);
                 Sh.main(() -> {
                     Ui.toast(a, "Todas as capas foram deletadas");
+                    progressBar.setVisibility(View.GONE);
                     progressTxt.setText("Midias apagadas.");
                     progressTxt.setVisibility(View.VISIBLE);
                 });
             });
         });
+    }
+
+    /**
+     * Barra de progresso pixelada estilo indicador de bateria:
+     * a porcentagem no centro inverte de cor (C0 <-> C3) exatamente onde o preenchimento passa!
+     */
+    private static final class PixelProgressBar extends View {
+        private final Paint fillPaint = new Paint();
+        private final Paint textLight = new Paint();
+        private final Paint textDark = new Paint();
+        private float progress = 0f;
+        private final int insetPx;
+
+        PixelProgressBar(Context c) {
+            super(c);
+            setBackground(Ui.box(c, Ui.C3, Ui.C0, 2));
+            insetPx = Math.max(2, Ui.dp(c, 2));
+
+            fillPaint.setAntiAlias(false);
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(Ui.C0);
+
+            Typeface tf = Ui.font != null ? Ui.font : Typeface.MONOSPACE;
+            float sp = Ui.dp(c, 9);
+
+            textDark.setAntiAlias(false);
+            textDark.setColor(Ui.C0);
+            textDark.setTypeface(tf);
+            textDark.setTextAlign(Paint.Align.CENTER);
+            textDark.setTextSize(sp);
+
+            textLight.setAntiAlias(false);
+            textLight.setColor(Ui.C3);
+            textLight.setTypeface(tf);
+            textLight.setTextAlign(Paint.Align.CENTER);
+            textLight.setTextSize(sp);
+        }
+
+        void setProgress(float fraction) {
+            float clamped = Math.max(0f, Math.min(1f, fraction));
+            if (Math.abs(clamped - progress) >= 0.001f || clamped == 0f || clamped == 1f) {
+                progress = clamped;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= insetPx * 2 || h <= insetPx * 2) return;
+
+            int innerL = insetPx;
+            int innerT = insetPx;
+            int innerR = w - insetPx;
+            int innerB = h - insetPx;
+            int fillR = innerL + Math.round((innerR - innerL) * progress);
+
+            if (fillR > innerL) {
+                canvas.drawRect(innerL, innerT, fillR, innerB, fillPaint);
+            }
+
+            String pct = Math.round(progress * 100f) + "%";
+            Paint.FontMetrics fm = textDark.getFontMetrics();
+            float cx = w * 0.5f;
+            float cy = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
+
+            // Parte preenchida: texto claro (C3) sobre fundo escuro (C0)
+            if (fillR > innerL) {
+                canvas.save();
+                canvas.clipRect(innerL, innerT, fillR, innerB);
+                canvas.drawText(pct, cx, cy, textLight);
+                canvas.restore();
+            }
+            // Parte vazia: texto escuro (C0) sobre fundo claro (C3)
+            if (fillR < innerR) {
+                canvas.save();
+                canvas.clipRect(fillR, innerT, innerR, innerB);
+                canvas.drawText(pct, cx, cy, textDark);
+                canvas.restore();
+            }
+        }
     }
 }

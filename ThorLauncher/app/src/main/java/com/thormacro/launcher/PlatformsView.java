@@ -70,7 +70,7 @@ final class PlatformsView {
     private final Handler badgeHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideBadge;
     private final ImageView coverView;
-    private final TextView coverEmpty, metaView, descView;
+    private final TextView coverEmpty, romFileView;
     private final List<RomStore.Game> games = new ArrayList<>();
     private final LruCache<String, Bitmap> coverCache = new LruCache<>(24);
     private final LruCache<String, Bitmap> ssCache = new LruCache<>(12);
@@ -249,37 +249,35 @@ final class PlatformsView {
 
         split.addView(listWrap, new LinearLayout.LayoutParams(0, Ui.MATCH, 1.1f));
 
-        LinearLayout detail = Ui.vbox(a);
-        detail.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        detail.setBackground(Ui.box(a, 0xCC8BAC0F, Ui.C0, 2));
-        int dp6 = Ui.dp(a, 6);
-        detail.setPadding(dp6, dp6, dp6, dp6);
-
+        // Caixa lateral direita: capa 2D ocupando toda a caixa + nome do arquivo com baixa opacidade na base
         FrameLayout coverFrame = new FrameLayout(a);
+        coverFrame.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         coverFrame.setBackground(Ui.box(a, 0xCC9BBC0F, Ui.C0, 2));
-        coverFrame.setPadding(Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4));
+        int pad3 = Ui.dp(a, 3);
+        coverFrame.setPadding(pad3, pad3, pad3, pad3);
+
         coverView = new ImageView(a);
-        coverView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         coverFrame.addView(coverView, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+
         coverEmpty = Ui.text(a, "SEM CAPA\n\nAjustes > Scraper", 7, Ui.C1);
         coverEmpty.setGravity(Gravity.CENTER);
+        int ep2 = Ui.dp(a, 10);
+        coverEmpty.setPadding(ep2, ep2, ep2, ep2);
         coverFrame.addView(coverEmpty, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-        detail.addView(coverFrame, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1.35f));
 
-        metaView = Ui.text(a, "", 7, Ui.C0);
-        metaView.setMaxLines(2);
-        metaView.setEllipsize(TextUtils.TruncateAt.END);
-        detail.addView(metaView, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 6, 0, 4));
-
-        ScrollView descScroll = new ScrollView(a);
-        descScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        descView = Ui.text(a, "", 7, Ui.C1);
-        descScroll.addView(descView);
-        detail.addView(descScroll, new LinearLayout.LayoutParams(Ui.MATCH, 0, 0.85f));
+        romFileView = Ui.text(a, "", 6, Ui.C3);
+        romFileView.setBackgroundColor(0x880F380F);
+        romFileView.setAlpha(0.45f);
+        romFileView.setSingleLine(true);
+        romFileView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        romFileView.setGravity(Gravity.CENTER);
+        romFileView.setPadding(Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4));
+        coverFrame.addView(romFileView, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM));
 
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, Ui.MATCH, 0.95f);
         dlp.leftMargin = Ui.dp(a, 6);
-        split.addView(detail, dlp);
+        split.addView(coverFrame, dlp);
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
         slp.topMargin = Ui.dp(a, 6);
@@ -477,10 +475,9 @@ final class PlatformsView {
                 if (games.isEmpty()) {
                     showGameDetail(null);
                     List<String> dirs = RomStore.foldersFor(a, spec.id);
-                    descView.setText(dirs.isEmpty()
+                    coverEmpty.setText(dirs.isEmpty()
                             ? "Nenhuma pasta configurada.\n\nAperte SELECT para adicionar pastas de ROMs (interno ou microSD)."
-                            : "Nenhuma ROM encontrada nas pastas:\n" + TextUtils.join("\n", dirs)
-                            + "\n\nVerifique ou aperte SELECT > ESCANEAR ROMS.");
+                            : "Nenhuma ROM encontrada.\n\nAperte SELECT > ESCANEAR ROMS.");
                 } else {
                     selectedGameIdx = 0;
                     showGameDetail(games.get(0));
@@ -494,25 +491,17 @@ final class PlatformsView {
         updateGamesHeader();
         if (g == null) {
             coverView.setImageBitmap(null);
+            coverEmpty.setText("SEM CAPA\n\nAjustes > Scraper");
             coverEmpty.setVisibility(View.VISIBLE);
+            romFileView.setVisibility(View.GONE);
             bgScreenshot.setImageBitmap(null);
             bgScreenshot.setVisibility(View.GONE);
             bgScrim.setVisibility(View.GONE);
-            metaView.setText("");
             return;
         }
-        StringBuilder meta = new StringBuilder();
-        if (!g.year.isEmpty()) meta.append(g.year);
-        if (!g.genre.isEmpty()) {
-            if (meta.length() > 0) meta.append(" - ");
-            meta.append(g.genre);
-        }
-        if (!g.dev.isEmpty()) {
-            if (meta.length() > 0) meta.append("\n");
-            meta.append(g.dev);
-        }
-        metaView.setText(meta.toString());
-        descView.setText(!g.desc.isEmpty() ? g.desc : g.fileName);
+        coverEmpty.setText("SEM CAPA\n\nAjustes > Scraper");
+        romFileView.setText(g.fileName != null ? g.fileName : "");
+        romFileView.setVisibility(View.VISIBLE);
 
         // Box 2D ao lado da lista
         if (g.coverPath != null && !g.coverPath.isEmpty()) {
