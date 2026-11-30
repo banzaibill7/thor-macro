@@ -334,37 +334,39 @@ final class PlatformsView {
         if (enabledSpecs.isEmpty() || carousel.getWidth() == 0) return;
         float density = a.getResources().getDisplayMetrics().density;
         float camDist = 6500f * density;
-        float arcDrop = Ui.dp(a, 24);
-        float zDepth = Ui.dp(a, 48);
-        float pullIn = Ui.dp(a, 18);
+        float radius = cardWidthPx * 1.32f;
+        float stepRad = 0.62f; // ~35.5 graus por item na esfera
+        float maxRad = 1.44f;  // ~82 graus (itens das pontas recolhem bem atras)
+        float arcDrop = Ui.dp(a, 18);
         int centerX = carousel.getWidth() / 2;
         int bestPos = centeredPos;
         float bestDist = Float.MAX_VALUE;
         for (int i = 0; i < carousel.getChildCount(); i++) {
             View child = carousel.getChildAt(i);
             float childCenter = (child.getLeft() + child.getRight()) * 0.5f;
-            float signed = (childCenter - centerX) / Math.max(1f, cardWidthPx);
-            float clamped = Math.max(-2.2f, Math.min(2.2f, signed));
-            float abs = Math.abs(clamped);
+            float linearX = childCenter - centerX;
+            float signed = linearX / Math.max(1f, cardWidthPx);
+            float theta = Math.max(-maxRad, Math.min(maxRad, signed * stepRad));
+            float cosT = (float) Math.cos(theta);
+            float sinT = (float) Math.sin(theta);
 
-            // Rotacao 3D PARA DENTRO da tela (esfera convexa girando ao redor de um eixo atras)
+            // Projecao real em esfera/cilindro: os itens das pontas ficam recolhidos bem perto e mais para tras
+            float sphereX = radius * sinT;
             child.setCameraDistance(camDist);
             child.setPivotX(child.getWidth() * 0.5f);
             child.setPivotY(child.getHeight() * 0.5f);
-            child.setRotationY(clamped * 38f);
+            child.setTranslationX(sphereX - linearX);
+            child.setTranslationY((1f - cosT) * arcDrop);
+            child.setTranslationZ(-(1f - cosT) * radius * 0.55f);
+            child.setRotationY((float) Math.toDegrees(theta) * 0.85f);
+            child.setZ(cosT * 24f);
 
-            // Aproxima lateralmente os itens conforme curvam para dentro da tela
-            child.setTranslationX(-clamped * Math.min(1.5f, abs) * pullIn);
-            double rad = Math.toRadians(Math.min(68f, abs * 38f));
-            child.setTranslationY((float) ((1.0 - Math.cos(rad)) * arcDrop));
-            child.setTranslationZ(-abs * zDepth);
-
-            float scale = Math.max(0.66f, 1.0f - 0.16f * Math.min(1.6f, abs));
+            float scale = Math.max(0.58f, 0.58f + 0.42f * cosT);
             child.setScaleX(scale);
             child.setScaleY(scale);
-            child.setAlpha(Math.max(0.30f, 1.0f - 0.38f * Math.min(1.35f, abs)));
+            child.setAlpha(Math.max(0.18f, 0.16f + 0.84f * cosT));
 
-            float dist = Math.abs(centerX - childCenter);
+            float dist = Math.abs(linearX);
             int pos = carousel.getChildAdapterPosition(child);
             if (pos != RecyclerView.NO_POSITION && dist < bestDist) {
                 bestDist = dist;
