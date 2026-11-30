@@ -165,9 +165,9 @@ final class QuickTab implements LauncherActivity.Tab {
     private SeekBar seek(int max) {
         SeekBar s = new SeekBar(a);
         s.setMax(max);
-        s.setProgressTintList(ColorStateList.valueOf(Ui.C0));
-        s.setProgressBackgroundTintList(ColorStateList.valueOf(Ui.C1));
-        s.setThumbTintList(ColorStateList.valueOf(Ui.C0));
+        s.setProgressTintList(ColorStateList.valueOf(Ui.GLOW_CYAN));
+        s.setProgressBackgroundTintList(ColorStateList.valueOf(0x44FFFFFF));
+        s.setThumbTintList(ColorStateList.valueOf(0xFFFFFFFF));
         s.setFocusable(true);
         return s;
     }

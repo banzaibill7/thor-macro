@@ -84,17 +84,19 @@ final class PlatformsView {
         this.a = a;
         root = new FrameLayout(a);
 
-        // ==================== NIVEL 1: CARROSSEL ====================
+        // ==================== NIVEL 1: CARROSSEL 3D ESFERICO ====================
         platPane = Ui.vbox(a);
-        platPane.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
-        platPane.setPadding(Ui.dp(a, 6), Ui.dp(a, 8), Ui.dp(a, 6), Ui.dp(a, 8));
+        platPane.setBackground(null);
+        platPane.setClipChildren(false);
+        platPane.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), Ui.dp(a, 2));
 
-        cardWidthPx = Ui.dp(a, 188);
+        cardWidthPx = Ui.dp(a, 184);
         carousel = new RecyclerView(a);
         carouselLm = new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false);
         carousel.setLayoutManager(carouselLm);
         carousel.setAdapter(platAdapter);
         carousel.setClipToPadding(false);
+        carousel.setClipChildren(false);
         carousel.setOverScrollMode(View.OVER_SCROLL_NEVER);
         carousel.setItemAnimator(null);
         carousel.setHasFixedSize(true);
@@ -173,61 +175,66 @@ final class PlatformsView {
 
         root.addView(platPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // ==================== NIVEL 2: JOGOS DA PLATAFORMA ====================
+        // ==================== NIVEL 2: JOGOS DA PLATAFORMA (NSO x PS5) ====================
         gamesPane = new FrameLayout(a);
-        gamesPane.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
+        gamesPane.setBackground(null);
         gamesPane.setVisibility(View.GONE);
 
-        // Camada 0: Screenshot no fundo com opacidade baixa
+        // Camada 0: Screenshot no fundo difuso (estilo PS5)
         bgScreenshot = new ImageView(a);
         bgScreenshot.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        bgScreenshot.setAlpha(0.28f);
+        bgScreenshot.setAlpha(0.45f);
         bgScreenshot.setVisibility(View.GONE);
         gamesPane.addView(bgScreenshot, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // Camada 1: Leve camada escura por cima do screenshot (atras da lista e da box)
+        // Camada 1: Gradiente atmosferico escuro por cima do screenshot
         bgScrim = new View(a);
-        bgScrim.setBackgroundColor(0x550F380F);
+        bgScrim.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x77060B18, 0xBB081024, 0xE6050914}));
         bgScrim.setVisibility(View.GONE);
         gamesPane.addView(bgScrim, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // Camada 2: Conteudo principal (cabecalho, lista + box 2D, legenda)
+        // Camada 2: Conteudo principal (cabecalho translucido, grid NSO de capas, legenda)
         LinearLayout gamesContent = Ui.vbox(a);
-        gamesContent.setPadding(Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 6));
+        gamesContent.setPadding(Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4));
+        gamesContent.setClipChildren(false);
 
-        // Cabecalho (apenas toque / informativo)
+        // Cabecalho translucido (apenas toque / informativo)
         LinearLayout gHead = Ui.hbox(a);
         gHead.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         gHead.setBackground(Ui.box(a, Ui.C0, Ui.C0, 0));
-        gHead.setPadding(Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 8), Ui.dp(a, 6));
+        gHead.setPadding(Ui.dp(a, 10), Ui.dp(a, 6), Ui.dp(a, 10), Ui.dp(a, 6));
 
-        TextView backTouch = Ui.text(a, "< ", 10, Ui.C3);
+        TextView backTouch = Ui.text(a, "< ", 10, Ui.C0);
         backTouch.setOnClickListener(v -> closePlatform());
         backTouch.setFocusable(false);
-        gamesTitle = Ui.text(a, "", 9, Ui.C3);
+        gamesTitle = Ui.text(a, "", 9.5f, Ui.C0);
+        gamesTitle.setTypeface(Ui.fontBold);
         gamesTitle.setSingleLine(true);
         gamesTitle.setEllipsize(TextUtils.TruncateAt.END);
-        gamesEmuInfo = Ui.text(a, "", 7, Ui.C2);
+        gamesEmuInfo = Ui.text(a, "", 7.5f, 0xFF8CD8FF);
         gamesEmuInfo.setSingleLine(true);
         gamesEmuInfo.setEllipsize(TextUtils.TruncateAt.END);
 
         gHead.addView(backTouch, Ui.lp(Ui.WRAP, Ui.WRAP));
         gHead.addView(gamesTitle, Ui.lpw(1));
-        gHead.addView(gamesEmuInfo, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 6, 0, 0, 0));
+        gHead.addView(gamesEmuInfo, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 8, 0, 0, 0));
         gamesContent.addView(gHead, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        scrapeBanner = Ui.text(a, "", 7, Ui.C3);
-        scrapeBanner.setBackground(Ui.box(a, Ui.C1, Ui.C0, 0));
+        scrapeBanner = Ui.text(a, "", 7.5f, Ui.C0);
+        scrapeBanner.setBackground(Ui.box(a, Ui.C2, Ui.C0, 1));
         scrapeBanner.setPadding(Ui.dp(a, 8), Ui.dp(a, 5), Ui.dp(a, 8), Ui.dp(a, 5));
         scrapeBanner.setVisibility(View.GONE);
         scrapeBanner.setOnClickListener(v -> cancelScrape.set(true));
         gamesContent.addView(scrapeBanner, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 4, 0, 0));
 
-        // Grade de cartuchos (pelo menos 3 colunas, retangulares 5:6, sobre o screenshot de fundo)
+        // Grade compacta de capas estilo Nintendo Switch Online (Outer Glow + zoom no foco)
         FrameLayout gridWrap = new FrameLayout(a);
+        gridWrap.setClipChildren(false);
         int widthDp = Math.round(a.getResources().getDisplayMetrics().widthPixels
                 / a.getResources().getDisplayMetrics().density);
-        gridCols = Math.max(3, Math.min(5, widthDp / 160));
+        gridCols = Math.max(4, Math.min(6, widthDp / 122));
         gamesList = new RecyclerView(a);
         gamesList.setLayoutManager(new GridLayoutManager(a, gridCols));
         gamesList.setAdapter(gameAdapter);
@@ -235,20 +242,22 @@ final class PlatformsView {
         gamesList.setItemAnimator(null);
         gamesList.setHasFixedSize(true);
         gamesList.setItemViewCacheSize(24);
-        int gp = Ui.dp(a, 4);
+        int gp = Ui.dp(a, 6);
         gamesList.setPadding(gp, gp, gp, gp);
         gamesList.setClipToPadding(false);
+        gamesList.setClipChildren(false);
         gridWrap.addView(gamesList, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        emptyGamesTxt = Ui.text(a, "", 8, Ui.C0);
+        emptyGamesTxt = Ui.text(a, "", 8.5f, Ui.C1);
         emptyGamesTxt.setGravity(Gravity.CENTER);
         int ep2 = Ui.dp(a, 16);
         emptyGamesTxt.setPadding(ep2, ep2, ep2, ep2);
         emptyGamesTxt.setVisibility(View.GONE);
         gridWrap.addView(emptyGamesTxt, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        letterBadge = Ui.text(a, "", 18, Ui.C3);
-        letterBadge.setBackground(Ui.box(a, Ui.C0, Ui.C3, 2));
+        letterBadge = Ui.text(a, "", 18, Ui.C0);
+        letterBadge.setTypeface(Ui.fontBold);
+        letterBadge.setBackground(Ui.box(a, Ui.C2, Ui.C0, 2));
         letterBadge.setGravity(Gravity.CENTER);
         int bp = Ui.dp(a, 14);
         letterBadge.setPadding(bp, bp, bp, bp);
@@ -365,18 +374,36 @@ final class PlatformsView {
 
     private void updateCarouselVisuals() {
         if (enabledSpecs.isEmpty() || carousel.getWidth() == 0) return;
+        float density = a.getResources().getDisplayMetrics().density;
+        float camDist = 7500f * density;
+        float arcDrop = Ui.dp(a, 44);
+        float zDepth = Ui.dp(a, 40);
         int centerX = carousel.getWidth() / 2;
         int bestPos = centeredPos;
         float bestDist = Float.MAX_VALUE;
         for (int i = 0; i < carousel.getChildCount(); i++) {
             View child = carousel.getChildAt(i);
             float childCenter = (child.getLeft() + child.getRight()) * 0.5f;
-            float dist = Math.abs(centerX - childCenter);
-            float ratio = Math.min(1f, dist / Math.max(1f, cardWidthPx));
-            float scale = 1.0f - 0.14f * ratio;
+            float signed = (childCenter - centerX) / Math.max(1f, cardWidthPx);
+            float clamped = Math.max(-2.0f, Math.min(2.0f, signed));
+            float abs = Math.abs(clamped);
+
+            // Rotacao 3D em torno de um eixo vertical invisivel atras das opcoes (efeito esfera)
+            child.setCameraDistance(camDist);
+            child.setPivotX(child.getWidth() * 0.5f);
+            child.setPivotY(child.getHeight() * 0.5f);
+            child.setRotationY(-clamped * 34f);
+
+            double rad = Math.toRadians(Math.min(62f, abs * 34f));
+            child.setTranslationY((float) ((1.0 - Math.cos(rad)) * arcDrop));
+            child.setTranslationZ(-abs * zDepth);
+
+            float scale = Math.max(0.68f, 1.0f - 0.17f * Math.min(1.6f, abs));
             child.setScaleX(scale);
             child.setScaleY(scale);
-            child.setAlpha(1.0f - 0.35f * ratio);
+            child.setAlpha(Math.max(0.32f, 1.0f - 0.42f * Math.min(1.25f, abs)));
+
+            float dist = Math.abs(centerX - childCenter);
             int pos = carousel.getChildAdapterPosition(child);
             if (pos != RecyclerView.NO_POSITION && dist < bestDist) {
                 bestDist = dist;
@@ -430,8 +457,12 @@ final class PlatformsView {
 
     private void updateGamesHeader() {
         if (openSpec == null) return;
-        gamesTitle.setText(openSpec.name.toUpperCase() + " (" + games.size() + ")");
         RomStore.Game cur = (selectedGameIdx >= 0 && selectedGameIdx < games.size()) ? games.get(selectedGameIdx) : null;
+        if (cur != null) {
+            gamesTitle.setText(openSpec.badge + "  •  " + cur.title);
+        } else {
+            gamesTitle.setText(openSpec.name.toUpperCase() + " (" + games.size() + ")");
+        }
         Platforms.EmuPreset emu = Platforms.resolveEmulatorForGame(a, openSpec, cur);
         boolean custom = cur != null && Platforms.hasGameEmulator(a, cur);
         gamesEmuInfo.setText(emu != null ? ((custom ? "*" : "") + emu.name) : "SEM EMULADOR");
@@ -965,21 +996,22 @@ final class PlatformsView {
         public PlatVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             LinearLayout card = Ui.vbox(a);
             card.setGravity(Gravity.CENTER);
-            card.setBackground(Ui.cardBg(a));
+            card.setBackground(Ui.outerGlowOnlyBg(a, 24));
             card.setFocusable(true);
             card.setClickable(true);
             int p = Ui.dp(a, 12);
             card.setPadding(p, p, p, p);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(cardWidthPx, Ui.MATCH);
-            int m = Ui.dp(a, 6);
-            lp.setMargins(m, Ui.dp(a, 8), m, Ui.dp(a, 8));
+            int m = Ui.dp(a, 4);
+            lp.setMargins(m, Ui.dp(a, 6), m, Ui.dp(a, 6));
             card.setLayoutParams(lp);
 
             ImageView iv = new ImageView(a);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 114), Ui.dp(a, 136)));
+            card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 134), Ui.dp(a, 134)));
 
-            TextView tv = Ui.text(a, "", 9, Ui.C0);
+            TextView tv = Ui.text(a, "", 10, Ui.C0);
+            tv.setTypeface(Ui.fontBold);
             tv.setGravity(Gravity.CENTER);
             tv.setMaxLines(2);
             tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -987,10 +1019,10 @@ final class PlatformsView {
             tlp.topMargin = Ui.dp(a, 10);
             card.addView(tv, tlp);
 
-            TextView sub = Ui.text(a, "", 7, Ui.C1);
+            TextView sub = Ui.text(a, "", 7.5f, Ui.C1);
             sub.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-            slp.topMargin = Ui.dp(a, 6);
+            slp.topMargin = Ui.dp(a, 4);
             card.addView(sub, slp);
 
             return new PlatVH(card, iv, tv, sub);
@@ -1059,30 +1091,24 @@ final class PlatformsView {
         @NonNull
         @Override
         public GameVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            LinearLayout cell = Ui.vbox(a);
-            cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.setBackground(Ui.cartridgeFocusBg(a));
+            FrameLayout cell = new FrameLayout(a);
+            cell.setBackground(Ui.outerGlowOnlyBg(a, 12));
             cell.setFocusable(true);
             cell.setClickable(true);
-            int p = Ui.dp(a, 6);
+            int p = Ui.dp(a, 5);
             cell.setPadding(p, p, p, p);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP);
-            int m = Ui.dp(a, 2);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 152));
+            int m = Ui.dp(a, 1);
             lp.setMargins(m, m, m, m);
             cell.setLayoutParams(lp);
 
             ImageView iv = new ImageView(a);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            cell.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 136), Ui.dp(a, 164)));
+            cell.addView(iv, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH, Gravity.CENTER));
 
-            TextView tv = Ui.text(a, "", 8, Ui.C0);
-            tv.setTextColor(Ui.buttonText());
-            tv.setGravity(Gravity.CENTER);
-            tv.setMaxLines(2);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-            tlp.topMargin = Ui.dp(a, 6);
-            cell.addView(tv, tlp);
+            TextView tv = Ui.text(a, "", 7, Ui.C0);
+            tv.setVisibility(View.GONE);
+            cell.addView(tv, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
 
             return new GameVH(cell, iv, tv);
         }
@@ -1091,46 +1117,56 @@ final class PlatformsView {
         public void onBindViewHolder(@NonNull GameVH h, int pos) {
             RomStore.Game g = games.get(pos);
             h.title.setText(g.title);
-            h.itemView.setSelected(pos == selectedGameIdx);
+            boolean sel = (pos == selectedGameIdx);
+            h.itemView.setSelected(sel);
+            h.itemView.setScaleX(sel ? 1.07f : 1.0f);
+            h.itemView.setScaleY(sel ? 1.07f : 1.0f);
+            h.itemView.setZ(sel ? 10f : 0f);
 
-            // Cartucho Game Boy com a capa do scraper dentro da label central
+            // Capa 2D arredondada estilo Nintendo Switch Online (ou placeholder Aero com titulo)
             String cp = g.coverPath != null ? g.coverPath : "";
-            h.boundCoverPath = cp;
-            if (cp.isEmpty()) {
-                h.cart.setImageBitmap(Platforms.blankCartridgeBitmap());
+            String cacheKey = cp.isEmpty() ? ("ph:" + (openSpec != null ? openSpec.id : "") + ":" + g.title) : cp;
+            h.boundCoverPath = cacheKey;
+            Bitmap cached = cartCache.get(cacheKey);
+            if (cached != null && !cached.isRecycled()) {
+                h.cart.setImageBitmap(cached);
+            } else if (cp.isEmpty()) {
+                Bitmap ph = Platforms.placeholderCoverBitmap(openSpec, g.title);
+                cartCache.put(cacheKey, ph);
+                h.cart.setImageBitmap(ph);
             } else {
-                Bitmap cached = cartCache.get(cp);
-                if (cached != null && !cached.isRecycled()) {
-                    h.cart.setImageBitmap(cached);
-                } else {
-                    h.cart.setImageBitmap(Platforms.blankCartridgeBitmap());
-                    final String path = cp;
-                    Sh.bg(() -> {
-                        Bitmap cartBmp = null;
-                        try {
-                            if (new File(path).isFile()) {
-                                Bitmap raw = BitmapFactory.decodeFile(path);
-                                if (raw != null) {
-                                    cartBmp = Platforms.cartridgeWithCover(raw);
-                                    raw.recycle();
-                                }
+                h.cart.setImageBitmap(Platforms.placeholderCoverBitmap(openSpec, g.title));
+                final String path = cp;
+                final String key = cacheKey;
+                Sh.bg(() -> {
+                    Bitmap coverBmp = null;
+                    try {
+                        if (new File(path).isFile()) {
+                            Bitmap raw = BitmapFactory.decodeFile(path);
+                            if (raw != null) {
+                                coverBmp = Platforms.roundedCoverBitmap(raw);
+                                raw.recycle();
                             }
-                        } catch (Throwable ignored) {
                         }
-                        if (cartBmp != null) {
-                            cartCache.put(path, cartBmp);
-                            final Bitmap finalBmp = cartBmp;
-                            Sh.main(() -> {
-                                if (path.equals(h.boundCoverPath)) {
-                                    h.cart.setImageBitmap(finalBmp);
-                                }
-                            });
-                        }
-                    });
-                }
+                    } catch (Throwable ignored) {
+                    }
+                    if (coverBmp != null) {
+                        cartCache.put(key, coverBmp);
+                        final Bitmap finalBmp = coverBmp;
+                        Sh.main(() -> {
+                            if (key.equals(h.boundCoverPath)) {
+                                h.cart.setImageBitmap(finalBmp);
+                            }
+                        });
+                    }
+                });
             }
 
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
+                v.animate().scaleX(hasFocus ? 1.08f : 1.0f)
+                        .scaleY(hasFocus ? 1.08f : 1.0f)
+                        .setDuration(120).start();
+                v.setZ(hasFocus ? 12f : 0f);
                 if (hasFocus) {
                     int p = h.getBindingAdapterPosition();
                     if (p != RecyclerView.NO_POSITION && p != selectedGameIdx) {

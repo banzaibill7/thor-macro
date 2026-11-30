@@ -1,7 +1,12 @@
 package com.thormacro.launcher;
 
 import android.app.Dialog;
+import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -17,8 +22,6 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.LinearSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
@@ -26,10 +29,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Aba APLICATIVOS: 3 sub-abas (trocadas apenas por LT/RT ou toque, nunca pelo D-pad):
- * - PLATAFORMAS (principal: Frontend de emulacao com Carrossel de consoles -> jogos com capas)
- * - JOGOS (Carrossel de jogos Android)
- * - APPS (grade dos demais aplicativos)
+ * Aba HOME: 3 sub-abas indicadas por 3 bolinhas minimalistas no topo (trocadas por LT/RT ou toque):
+ * - PLATAFORMAS (carrossel 3D de consoles -> grid de capas)
+ * - JOGOS ANDROID (grid compacto sem caixa e sem titulo, com zoom + Outer Glow no foco)
+ * - APPS ANDROID (grid estilo Android adaptado ao tema com Outer Glow)
  */
 final class AppsTab implements LauncherActivity.Tab {
     static final int MODE_PLATFORMS = 0;
@@ -39,22 +42,18 @@ final class AppsTab implements LauncherActivity.Tab {
 
     private final LauncherActivity a;
     private final LinearLayout root;
-    private final TextView[] modeBtns = new TextView[MODE_COUNT];
+    private final DotView[] modeDots = new DotView[MODE_COUNT];
 
     // Sub-aba PLATAFORMAS (Frontend de emulacao)
     private final PlatformsView platformsView;
 
-    // Sub-aba JOGOS (Carrossel de jogos Android)
-    private final LinearLayout gamesPane;
-    private final RecyclerView carousel;
-    private final LinearLayoutManager carouselLm;
-    private final CarouselAdapter carouselAdapter = new CarouselAdapter();
+    // Sub-aba JOGOS ANDROID (Grid compacto sem caixa e sem titulo)
+    private final FrameLayout gamesPane;
+    private final RecyclerView gamesGrid;
+    private final AndroidGamesAdapter gamesAdapter = new AndroidGamesAdapter();
     private final LinearLayout emptyBox;
-    private final TextView counter, prevB, nextB;
-    private int cardWidthPx;
-    private int centeredPos = 0;
 
-    // Sub-aba APPS (Grade RecyclerView)
+    // Sub-aba APPS ANDROID (Grade estilo Android)
     private final RecyclerView grid;
     private final GridAdapter gridAdapter = new GridAdapter();
 
@@ -67,131 +66,72 @@ final class AppsTab implements LauncherActivity.Tab {
         this.a = a;
         root = Ui.vbox(a);
 
-        // Barra das 3 sub-abas (bloqueada para D-pad: apenas LT/RT ou toque)
+        // Mini dock superior: 3 bolinhas semi-transparentes (bloqueadas para D-pad: LT/RT ou toque)
         LinearLayout subTabs = Ui.hbox(a);
+        subTabs.setGravity(Gravity.CENTER);
         subTabs.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        String[] labels = {"PLATAFORMAS", "JOGOS", "APPS"};
+        subTabs.setPadding(0, Ui.dp(a, 2), 0, Ui.dp(a, 4));
         for (int i = 0; i < MODE_COUNT; i++) {
             final int idx = i;
-            TextView b = Ui.button(a, labels[i], v -> setMode(idx));
-            b.setTextSize(7);
-            b.setSingleLine(true);
-            b.setEllipsize(TextUtils.TruncateAt.END);
-            b.setPadding(Ui.dp(a, 4), Ui.dp(a, 9), Ui.dp(a, 4), Ui.dp(a, 9));
-            b.setFocusable(false);
-            b.setFocusableInTouchMode(false);
-            subTabs.addView(b, Ui.margins(Ui.lpw(1), a, 2, 0, 2, 0));
-            modeBtns[i] = b;
+            DotView dot = new DotView(a);
+            dot.setOnClickListener(v -> setMode(idx));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(a, 22), Ui.dp(a, 18));
+            dlp.setMargins(Ui.dp(a, 3), 0, Ui.dp(a, 3), 0);
+            subTabs.addView(dot, dlp);
+            modeDots[i] = dot;
         }
         root.addView(subTabs, Ui.lp(Ui.MATCH, Ui.WRAP));
 
         FrameLayout holder = new FrameLayout(a);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
-        hlp.topMargin = Ui.dp(a, 6);
         root.addView(holder, hlp);
 
         // ---------------- PLATAFORMAS (Frontend) ----------------
         platformsView = new PlatformsView(a);
         holder.addView(platformsView.view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // ---------------- JOGOS (Carrossel Android) ----------------
-        gamesPane = Ui.vbox(a);
-        gamesPane.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
-        gamesPane.setPadding(Ui.dp(a, 6), Ui.dp(a, 8), Ui.dp(a, 6), Ui.dp(a, 8));
+        // ---------------- JOGOS ANDROID (Grid compacto NSO/PS5) ----------------
+        gamesPane = new FrameLayout(a);
+        int widthDp = Math.round(a.getResources().getDisplayMetrics().widthPixels
+                / a.getResources().getDisplayMetrics().density);
+        int gameCols = Math.max(4, Math.min(6, widthDp / 96));
 
-        cardWidthPx = Ui.dp(a, 188);
-        carousel = new RecyclerView(a);
-        carouselLm = new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false);
-        carousel.setLayoutManager(carouselLm);
-        carousel.setAdapter(carouselAdapter);
-        carousel.setClipToPadding(false);
-        carousel.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        carousel.setItemAnimator(null);
-        carousel.setHasFixedSize(true);
-        carousel.setItemViewCacheSize(10);
-        new LinearSnapHelper().attachToRecyclerView(carousel);
-
-        carousel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
-            int w = r - l;
-            if (w > cardWidthPx) {
-                int side = (w - cardWidthPx) / 2;
-                if (carousel.getPaddingLeft() != side) {
-                    carousel.setPadding(side, 0, side, 0);
-                    carousel.post(this::updateCarouselVisuals);
-                }
-            }
-        });
-        carousel.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                updateCarouselVisuals();
-            }
-
-            @Override
-            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
-                if (newState == RecyclerView.SCROLL_STATE_IDLE) updateCarouselVisuals();
-            }
-        });
-
-        FrameLayout gamesBody = new FrameLayout(a);
-        gamesBody.addView(carousel, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        gamesGrid = new RecyclerView(a);
+        gamesGrid.setLayoutManager(new GridLayoutManager(a, gameCols));
+        gamesGrid.setAdapter(gamesAdapter);
+        int ggp = Ui.dp(a, 8);
+        gamesGrid.setPadding(ggp, ggp, ggp, ggp);
+        gamesGrid.setClipToPadding(false);
+        gamesGrid.setClipChildren(false);
+        gamesGrid.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        gamesGrid.setItemAnimator(null);
+        gamesGrid.setHasFixedSize(true);
+        gamesGrid.setItemViewCacheSize(24);
+        gamesPane.addView(gamesGrid, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         emptyBox = Ui.vbox(a);
         emptyBox.setGravity(Gravity.CENTER);
         emptyBox.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         emptyBox.setOnClickListener(v -> showGamesPicker());
-        int ep = Ui.dp(a, 16);
+        int ep = Ui.dp(a, 20);
         emptyBox.setPadding(ep, ep, ep, ep);
-        TextView emptyTxt = Ui.text(a, "NENHUM JOGO MARCADO.\n\nAperte SELECT para editar.", 8, Ui.C0);
+        TextView emptyTxt = Ui.text(a, "Nenhum jogo Android marcado.\n\nAperte SELECT (ou toque aqui) para escolher.", 9, Ui.C1);
         emptyTxt.setGravity(Gravity.CENTER);
         emptyBox.addView(emptyTxt, Ui.lp(Ui.MATCH, Ui.WRAP));
-        gamesBody.addView(emptyBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-
-        gamesPane.addView(gamesBody, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
-
-        LinearLayout navBar = Ui.hbox(a);
-        navBar.setGravity(Gravity.CENTER_VERTICAL);
-        navBar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-
-        prevB = Ui.button(a, "\u25C0", v -> stepCarousel(-1));
-        prevB.setPadding(Ui.dp(a, 14), Ui.dp(a, 7), Ui.dp(a, 14), Ui.dp(a, 7));
-        prevB.setFocusable(false);
-        prevB.setFocusableInTouchMode(false);
-
-        counter = Ui.text(a, "", 8, Ui.C0);
-        counter.setGravity(Gravity.CENTER);
-
-        nextB = Ui.button(a, "\u25B6", v -> stepCarousel(1));
-        nextB.setPadding(Ui.dp(a, 14), Ui.dp(a, 7), Ui.dp(a, 14), Ui.dp(a, 7));
-        nextB.setFocusable(false);
-        nextB.setFocusableInTouchMode(false);
-
-        TextView legend = Ui.text(a, "Sel.: Edit", 8, Ui.C1);
-        legend.setPadding(Ui.dp(a, 8), Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6));
-        legend.setFocusable(false);
-        legend.setFocusableInTouchMode(false);
-        legend.setClickable(true);
-        legend.setOnClickListener(v -> showGamesPicker());
-
-        navBar.addView(prevB, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 0, 0, 4, 0));
-        navBar.addView(counter, Ui.lpw(1));
-        navBar.addView(nextB, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 4, 0, 6, 0));
-        navBar.addView(legend, Ui.lp(Ui.WRAP, Ui.WRAP));
-        gamesPane.addView(navBar, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 6, 0, 0));
+        gamesPane.addView(emptyBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         holder.addView(gamesPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // ---------------- APPS (Grade RecyclerView) ----------------
+        // ---------------- APPS ANDROID (Grade estilo Android) ----------------
         grid = new RecyclerView(a);
-        int widthDp = Math.round(a.getResources().getDisplayMetrics().widthPixels
-                / a.getResources().getDisplayMetrics().density);
-        int cols = Math.max(3, Math.min(6, widthDp / 105));
+        int cols = Math.max(4, Math.min(6, widthDp / 100));
         grid.setLayoutManager(new GridLayoutManager(a, cols));
         grid.setAdapter(gridAdapter);
-        int gp = Ui.dp(a, 6);
+        int gp = Ui.dp(a, 8);
         grid.setPadding(gp, gp, gp, gp);
         grid.setClipToPadding(false);
-        grid.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
+        grid.setClipChildren(false);
+        grid.setBackground(null);
         grid.setOverScrollMode(View.OVER_SCROLL_NEVER);
         grid.setItemAnimator(null);
         grid.setHasFixedSize(true);
@@ -242,7 +182,7 @@ final class AppsTab implements LauncherActivity.Tab {
         setMode(next);
     }
 
-    /** Chamado ao apertar SELECT na aba Aplicativos. */
+    /** Chamado ao apertar SELECT na aba Home. */
     boolean openCurrentPicker() {
         if (mode == MODE_PLATFORMS) return platformsView.onSelect();
         if (mode == MODE_GAMES) {
@@ -255,7 +195,7 @@ final class AppsTab implements LauncherActivity.Tab {
     private void setMode(int m) {
         mode = m;
         for (int i = 0; i < MODE_COUNT; i++) {
-            modeBtns[i].setSelected(i == m);
+            modeDots[i].setActive(i == m);
         }
         platformsView.view().setVisibility(m == MODE_PLATFORMS ? View.VISIBLE : View.GONE);
         gamesPane.setVisibility(m == MODE_GAMES ? View.VISIBLE : View.GONE);
@@ -274,12 +214,9 @@ final class AppsTab implements LauncherActivity.Tab {
                 }
             });
         } else {
-            carousel.post(() -> {
-                updateCarouselVisuals();
-                if (!carousel.isInTouchMode() && !androidGames.isEmpty()) {
-                    RecyclerView.ViewHolder vh = carousel.findViewHolderForAdapterPosition(centeredPos);
-                    if (vh != null) vh.itemView.requestFocus();
-                    else if (carousel.getChildCount() > 0) carousel.getChildAt(0).requestFocus();
+            gamesGrid.post(() -> {
+                if (!gamesGrid.isInTouchMode() && gamesGrid.getChildCount() > 0) {
+                    gamesGrid.getChildAt(0).requestFocus();
                 }
             });
         }
@@ -304,56 +241,14 @@ final class AppsTab implements LauncherActivity.Tab {
             else otherApps.add(e);
         }
         gridAdapter.notifyDataSetChanged();
-        if (mode == MODE_GAMES) syncGamesState();
+        syncGamesState();
     }
 
     private void syncGamesState() {
-        carouselAdapter.notifyDataSetChanged();
+        gamesAdapter.notifyDataSetChanged();
         boolean empty = androidGames.isEmpty();
         emptyBox.setVisibility(empty ? View.VISIBLE : View.GONE);
-        carousel.setVisibility(empty ? View.GONE : View.VISIBLE);
-        prevB.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
-        nextB.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
-        if (empty) {
-            counter.setText("");
-        } else {
-            if (centeredPos >= androidGames.size()) centeredPos = androidGames.size() - 1;
-            if (centeredPos < 0) centeredPos = 0;
-            carousel.post(() -> {
-                carouselLm.scrollToPositionWithOffset(centeredPos, 0);
-                carousel.post(this::updateCarouselVisuals);
-            });
-        }
-    }
-
-    private void stepCarousel(int delta) {
-        if (androidGames.isEmpty()) return;
-        int next = Math.max(0, Math.min(androidGames.size() - 1, centeredPos + delta));
-        if (next != centeredPos) carousel.smoothScrollToPosition(next);
-    }
-
-    private void updateCarouselVisuals() {
-        if (androidGames.isEmpty() || carousel.getWidth() == 0) return;
-        int centerX = carousel.getWidth() / 2;
-        int bestPos = centeredPos;
-        float bestDist = Float.MAX_VALUE;
-        for (int i = 0; i < carousel.getChildCount(); i++) {
-            View child = carousel.getChildAt(i);
-            float childCenter = (child.getLeft() + child.getRight()) * 0.5f;
-            float dist = Math.abs(centerX - childCenter);
-            float ratio = Math.min(1f, dist / Math.max(1f, cardWidthPx));
-            float scale = 1.0f - 0.14f * ratio;
-            child.setScaleX(scale);
-            child.setScaleY(scale);
-            child.setAlpha(1.0f - 0.35f * ratio);
-            int pos = carousel.getChildAdapterPosition(child);
-            if (pos != RecyclerView.NO_POSITION && dist < bestDist) {
-                bestDist = dist;
-                bestPos = pos;
-            }
-        }
-        centeredPos = bestPos;
-        counter.setText((centeredPos + 1) + " / " + androidGames.size());
+        gamesGrid.setVisibility(empty ? View.GONE : View.VISIBLE);
     }
 
     private void showMenu(Apps.Entry e) {
@@ -392,12 +287,13 @@ final class AppsTab implements LauncherActivity.Tab {
     private void showGamesPicker() {
         Set<String> selected = Prefs.androidGames(a);
         LinearLayout panel = Ui.vbox(a);
-        panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 4));
-        int pad = Ui.dp(a, 12);
+        panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 2));
+        int pad = Ui.dp(a, 14);
         panel.setPadding(pad, pad, pad, pad);
 
-        panel.addView(Ui.text(a, "EDITAR JOGOS", 10, Ui.C0),
-                Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 8));
+        TextView title = Ui.text(a, "EDITAR JOGOS ANDROID", 10, Ui.C0);
+        title.setTypeface(Ui.fontBold);
+        panel.addView(title, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 10));
 
         ScrollView sv = new ScrollView(a);
         LinearLayout list = Ui.vbox(a);
@@ -406,7 +302,7 @@ final class AppsTab implements LauncherActivity.Tab {
             final String key = e.key();
             TextView b = Ui.button(a, "", null);
             b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            b.setTextSize(8);
+            b.setTextSize(11);
             b.setSingleLine(true);
             b.setEllipsize(TextUtils.TruncateAt.END);
             Runnable sync = () -> {
@@ -444,71 +340,102 @@ final class AppsTab implements LauncherActivity.Tab {
         });
         row.addView(cancel, Ui.margins(Ui.lpw(1), a, 0, 0, 4, 0));
         row.addView(save, Ui.margins(Ui.lpw(1), a, 4, 0, 0, 0));
-        panel.addView(row, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 8, 0, 0));
+        panel.addView(row, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 10, 0, 0));
         d.show();
         if (list.getChildCount() > 0) list.getChildAt(0).requestFocus();
     }
 
-    // ---------------- Adapter do Carrossel (JOGOS) ----------------
+    // ---------------- Bolinha indicadora das 3 sub-abas ----------------
 
-    private static final class CarouselVH extends RecyclerView.ViewHolder {
-        final ImageView icon;
-        final TextView label;
+    private static final class DotView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean active;
 
-        CarouselVH(View root, ImageView icon, TextView label) {
-            super(root);
-            this.icon = icon;
-            this.label = label;
+        DotView(Context c) {
+            super(c);
+            setFocusable(false);
+            setFocusableInTouchMode(false);
+            setClickable(true);
+        }
+
+        void setActive(boolean on) {
+            if (active != on) {
+                active = on;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            float baseR = Math.min(getWidth(), getHeight()) * (active ? 0.30f : 0.20f);
+            if (active) {
+                glowPaint.setShader(new RadialGradient(cx, cy, baseR * 2.1f,
+                        new int[]{0x885CE1FF, 0x225CE1FF, 0x00000000},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, baseR * 2.1f, glowPaint);
+                glowPaint.setShader(null);
+                paint.setColor(0xFFFFFFFF);
+            } else {
+                paint.setColor(0x55FFFFFF);
+            }
+            canvas.drawCircle(cx, cy, baseR, paint);
         }
     }
 
-    private final class CarouselAdapter extends RecyclerView.Adapter<CarouselVH> {
+    // ---------------- Adapter do Grid (JOGOS ANDROID: compacto, sem titulo, zoom + Outer Glow) ----------------
+
+    private static final class GameTileVH extends RecyclerView.ViewHolder {
+        final ImageView icon;
+
+        GameTileVH(View root, ImageView icon) {
+            super(root);
+            this.icon = icon;
+        }
+    }
+
+    private final class AndroidGamesAdapter extends RecyclerView.Adapter<GameTileVH> {
         @NonNull
         @Override
-        public CarouselVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            LinearLayout card = Ui.vbox(a);
-            card.setGravity(Gravity.CENTER);
-            card.setBackground(Ui.cardBg(a));
-            card.setFocusable(true);
-            card.setClickable(true);
-            int p = Ui.dp(a, 14);
-            card.setPadding(p, p, p, p);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(cardWidthPx, Ui.MATCH);
-            int m = Ui.dp(a, 6);
-            lp.setMargins(m, Ui.dp(a, 8), m, Ui.dp(a, 8));
-            card.setLayoutParams(lp);
+        public GameTileVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            FrameLayout cell = new FrameLayout(a);
+            cell.setBackground(Ui.outerGlowOnlyBg(a, 18));
+            cell.setFocusable(true);
+            cell.setClickable(true);
+            int p = Ui.dp(a, 7);
+            cell.setPadding(p, p, p, p);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 92));
+            int m = Ui.dp(a, 2);
+            lp.setMargins(m, m, m, m);
+            cell.setLayoutParams(lp);
 
             ImageView iv = new ImageView(a);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 96), Ui.dp(a, 96)));
+            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(Ui.dp(a, 74), Ui.dp(a, 74), Gravity.CENTER);
+            cell.addView(iv, ilp);
 
-            TextView tv = Ui.text(a, "", 9, Ui.C0);
-            tv.setGravity(Gravity.CENTER);
-            tv.setMaxLines(2);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-            tlp.topMargin = Ui.dp(a, 14);
-            card.addView(tv, tlp);
-
-            return new CarouselVH(card, iv, tv);
+            return new GameTileVH(cell, iv);
         }
 
         @Override
-        public void onBindViewHolder(@NonNull CarouselVH h, int pos) {
+        public void onBindViewHolder(@NonNull GameTileVH h, int pos) {
             Apps.Entry e = androidGames.get(pos);
             h.icon.setImageBitmap(e.icon);
-            h.label.setText(e.label);
+            h.itemView.setScaleX(1f);
+            h.itemView.setScaleY(1f);
+            h.itemView.setZ(0f);
+
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
-                if (hasFocus) {
-                    int p = h.getBindingAdapterPosition();
-                    if (p != RecyclerView.NO_POSITION) carousel.smoothScrollToPosition(p);
-                }
+                v.animate().scaleX(hasFocus ? 1.12f : 1.0f)
+                        .scaleY(hasFocus ? 1.12f : 1.0f)
+                        .setDuration(130).start();
+                v.setZ(hasFocus ? 12f : 0f);
             });
             h.itemView.setOnClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
-                if (p == RecyclerView.NO_POSITION) return;
-                if (p != centeredPos && v.isInTouchMode()) carousel.smoothScrollToPosition(p);
-                else a.launchApp(androidGames.get(p).cn);
+                if (p != RecyclerView.NO_POSITION) a.launchApp(androidGames.get(p).cn);
             });
             h.itemView.setOnLongClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
@@ -533,7 +460,7 @@ final class AppsTab implements LauncherActivity.Tab {
         }
     }
 
-    // ---------------- Adapter da Grade (APPS) ----------------
+    // ---------------- Adapter da Grade (APPS ANDROID: estilo Android limpo com Outer Glow) ----------------
 
     private static final class GridVH extends RecyclerView.ViewHolder {
         final ImageView icon;
@@ -552,21 +479,21 @@ final class AppsTab implements LauncherActivity.Tab {
         public GridVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             LinearLayout cell = Ui.vbox(a);
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.setBackground(Ui.cardBg(a));
+            cell.setBackground(Ui.outerGlowOnlyBg(a, 14));
             cell.setFocusable(true);
             cell.setClickable(true);
-            int p = Ui.dp(a, 6);
+            int p = Ui.dp(a, 8);
             cell.setPadding(p, p, p, p);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 94));
-            int m = Ui.dp(a, 3);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.dp(a, 98));
+            int m = Ui.dp(a, 2);
             lp.setMargins(m, m, m, m);
             cell.setLayoutParams(lp);
 
             ImageView iv = new ImageView(a);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            cell.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 46), Ui.dp(a, 46)));
+            cell.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 50), Ui.dp(a, 50)));
 
-            TextView tv = Ui.text(a, "", 7, Ui.C0);
+            TextView tv = Ui.text(a, "", 7.5f, Ui.C0);
             tv.setGravity(Gravity.CENTER);
             tv.setMaxLines(2);
             tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -582,6 +509,16 @@ final class AppsTab implements LauncherActivity.Tab {
             Apps.Entry e = otherApps.get(pos);
             h.icon.setImageBitmap(e.icon);
             h.label.setText(e.label);
+            h.itemView.setScaleX(1f);
+            h.itemView.setScaleY(1f);
+            h.itemView.setZ(0f);
+
+            h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
+                v.animate().scaleX(hasFocus ? 1.07f : 1.0f)
+                        .scaleY(hasFocus ? 1.07f : 1.0f)
+                        .setDuration(120).start();
+                v.setZ(hasFocus ? 10f : 0f);
+            });
             h.itemView.setOnClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
                 if (p != RecyclerView.NO_POSITION) a.launchApp(otherApps.get(p).cn);

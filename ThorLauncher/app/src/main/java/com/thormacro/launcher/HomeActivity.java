@@ -21,8 +21,8 @@ public class HomeActivity extends Activity {
         Ui.init(this);
         LinearLayout root = Ui.vbox(this);
         root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(Color.BLACK);
-        TextView t = Ui.text(this, "THOR MACRO\n\nO launcher esta na tela de baixo.", 10, Ui.C2);
+        root.setBackground(Ui.ambientBg());
+        TextView t = Ui.text(this, "THOR MACRO\n\nO launcher esta na tela de baixo.", 10, Ui.C0);
         t.setGravity(Gravity.CENTER);
         root.addView(t);
         TextView here = Ui.button(this, "ABRIR AQUI", v -> openLauncher(myDisplay(), true));

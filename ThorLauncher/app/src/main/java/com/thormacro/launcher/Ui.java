@@ -7,14 +7,17 @@ import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -29,67 +32,121 @@ import android.widget.Toast;
 
 import java.util.function.IntConsumer;
 
-/** Helpers de interface no estilo Game Boy (paleta DMG de 4 tons e cantos pixelados). */
+/**
+ * Design system moderno: PS5 x Nintendo Switch Online x Y2K / Frutiger Aero.
+ * Fundo escuro atmosferico difuso, superficies de vidro translucido e cursor Outer Glow.
+ */
 public final class Ui {
-    public static final int C0 = 0xFF0F380F; // mais escuro
-    public static final int C1 = 0xFF306230;
-    public static final int C2 = 0xFF8BAC0F;
-    public static final int C3 = 0xFF9BBC0F; // mais claro
+    // Paleta moderna (mantendo C0..C3 para compatibilidade em todo o app)
+    public static final int C0 = 0xFFF4F8FF; // Branco luminoso (texto principal / destaque)
+    public static final int C1 = 0xFF96B4D8; // Azul-prata suave (texto secundario / legendas)
+    public static final int C2 = 0xFF182846; // Azul-ardosia profundo (paineis / superficies)
+    public static final int C3 = 0xFF0A1224; // Azul meia-noite escuro (fundo base)
+
+    // Tokens Frutiger Aero / PS5
+    public static final int GLASS_BG = 0x52152440;
+    public static final int GLASS_BG_STRONG = 0xD90E182D;
+    public static final int GLASS_STROKE = 0x38FFFFFF;
+    public static final int GLOW_CYAN = 0xFF5CE1FF;
+    public static final int GLOW_WHITE = 0xFFF2FAFF;
+    public static final int AERO_BLUE_TOP = 0xFF39A7FF;
+    public static final int AERO_BLUE_BOT = 0xFF1256D8;
+
     public static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     public static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
-    public static Typeface font = Typeface.MONOSPACE;
-    private static boolean inited;
-
-    private Ui() {}
+    public static Typeface font;
+    public static Typeface fontBold;
 
     public static void init(Context c) {
-        if (inited) return;
-        inited = true;
+        if (font != null) return;
         try {
-            font = c.getResources().getFont(R.font.pressstart2p);
+            font = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+            fontBold = Typeface.create("sans-serif", Typeface.BOLD);
         } catch (Throwable t) {
-            font = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
+            font = Typeface.SANS_SERIF;
+            fontBold = Typeface.DEFAULT_BOLD;
         }
     }
 
     public static int dp(Context c, float v) {
-        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
-                c.getResources().getDisplayMetrics()));
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics()));
     }
 
-    /** Caixa com cantos arredondados em degraus de pixel (serrilhado retro). */
+    /** Fundo escuro atmosferico difuso com pontos de cor sutis (PS5 / Aero). */
+    public static Drawable ambientBg() {
+        return new AmbientAeroDrawable();
+    }
+
+    /** Caixa moderna arredondada com acabamento de vidro translucido opcional. */
     public static Drawable box(Context c, int fill, int stroke, float strokeDp) {
-        int unit = Math.max(2, dp(c, 2));
-        int strokePx = strokeDp <= 0 ? 0 : Math.max(unit, Math.round(dp(c, strokeDp) / (float) unit) * unit);
-        return new PixelBoxDrawable(fill, stroke, strokePx, unit);
+        int r = dp(c, 12);
+        int sw = strokeDp <= 0 ? 0 : Math.max(1, dp(c, strokeDp * 0.65f));
+        // Adapta chamadas legadas que passavam C3/C2 opacos para vidro translucido moderno
+        int resolvedFill = fill;
+        int resolvedStroke = stroke;
+        if (fill == C3 && stroke == C0) {
+            resolvedFill = GLASS_BG;
+            resolvedStroke = GLASS_STROKE;
+        } else if (fill == C2 && stroke == C0) {
+            resolvedFill = GLASS_BG_STRONG;
+            resolvedStroke = 0x557CC8FF;
+        } else if (fill == C0 && stroke == C0) {
+            resolvedFill = 0x451D355E;
+            resolvedStroke = 0x30FFFFFF;
+        }
+        return new GlassBoxDrawable(resolvedFill, resolvedStroke, sw, r, false, false);
     }
 
+    /** Caixa translucida de vidro com brilho especular Aero e Outer Glow no foco. */
     public static StateListDrawable buttonBg(Context c) {
+        int r = dp(c, 12);
+        int glowPad = dp(c, 5);
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_pressed}, box(c, C0, C0, 2));
-        s.addState(new int[]{android.R.attr.state_focused}, box(c, C1, C0, 4));
-        s.addState(new int[]{android.R.attr.state_selected}, box(c, C0, C0, 2));
-        s.addState(new int[]{}, box(c, C3, C0, 2));
+        s.addState(new int[]{android.R.attr.state_pressed},
+                new GlowBoxDrawable(0xCC2278F0, GLOW_WHITE, r, glowPad, true));
+        s.addState(new int[]{android.R.attr.state_focused},
+                new GlowBoxDrawable(0x70213A66, GLOW_CYAN, r, glowPad, true));
+        s.addState(new int[]{android.R.attr.state_selected},
+                new GlassBoxDrawable(0xB81E68E6, 0x809CE6FF, dp(c, 1.2f), r, true, false));
+        s.addState(new int[]{},
+                new GlassBoxDrawable(GLASS_BG, GLASS_STROKE, dp(c, 1f), r, false, false));
         return s;
     }
 
+    /** Cartao translucido com Outer Glow quando focado. */
     public static StateListDrawable cardBg(Context c) {
+        int r = dp(c, 14);
+        int glowPad = dp(c, 5);
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_pressed}, box(c, C2, C0, 4));
-        s.addState(new int[]{android.R.attr.state_focused}, box(c, C2, C0, 4));
-        s.addState(new int[]{}, box(c, C3, C0, 2));
+        s.addState(new int[]{android.R.attr.state_pressed},
+                new GlowBoxDrawable(0x88244270, GLOW_WHITE, r, glowPad, true));
+        s.addState(new int[]{android.R.attr.state_focused},
+                new GlowBoxDrawable(0x661C345E, GLOW_CYAN, r, glowPad, true));
+        s.addState(new int[]{},
+                new GlassBoxDrawable(0x4012203B, 0x28FFFFFF, dp(c, 1f), r, false, false));
         return s;
     }
 
-    /** Sem borda nem caixa quando nao selecionado; apenas caixa escura pixelada ao focar/selecionar. */
-    public static StateListDrawable cartridgeFocusBg(Context c) {
+    /** Sem caixa quando nao selecionado; apenas Outer Glow luminoso ao focar/selecionar. */
+    public static StateListDrawable outerGlowOnlyBg(Context c, int radiusDp) {
+        int r = dp(c, radiusDp);
+        int glowPad = dp(c, 6);
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_pressed}, box(c, 0xCC0F380F, C0, 2));
-        s.addState(new int[]{android.R.attr.state_focused}, box(c, 0xCC0F380F, C0, 2));
-        s.addState(new int[]{android.R.attr.state_selected}, box(c, 0xAA0F380F, C0, 2));
+        s.addState(new int[]{android.R.attr.state_pressed},
+                new GlowBoxDrawable(0x28FFFFFF, GLOW_WHITE, r, glowPad, false));
+        s.addState(new int[]{android.R.attr.state_focused},
+                new GlowBoxDrawable(0x185CE1FF, GLOW_CYAN, r, glowPad, false));
+        s.addState(new int[]{android.R.attr.state_selected},
+                new GlowBoxDrawable(0x145CE1FF, GLOW_CYAN, r, glowPad, false));
         s.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
         return s;
+    }
+
+    /** Alias mantido para compatibilidade com chamadas existentes. */
+    public static StateListDrawable cartridgeFocusBg(Context c) {
+        return outerGlowOnlyBg(c, 14);
     }
 
     public static ColorStateList buttonText() {
@@ -99,36 +156,29 @@ public final class Ui {
                         {android.R.attr.state_focused},
                         {android.R.attr.state_selected},
                         {}},
-                new int[]{C3, C3, C3, C0});
+                new int[]{0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, C0});
     }
 
-    /** Caixa dupla para destacar claramente o foco do D-pad em botoes toggle (ligados ou desligados). */
-    private static Drawable doubleBox(Context c, int outerFill, int outerStroke, float outerStrokeDp,
-                                      int innerFill, int innerStroke, float innerStrokeDp, int insetDp) {
-        LayerDrawable ld = new LayerDrawable(new Drawable[]{
-                box(c, outerFill, outerStroke, outerStrokeDp),
-                box(c, innerFill, innerStroke, innerStrokeDp)
-        });
-        int ins = dp(c, insetDp);
-        ld.setLayerInset(1, ins, ins, ins, ins);
-        return ld;
-    }
-
-    /** Fundo para botoes toggle (Wi-Fi, BT, etc.): claro quando desligado, escuro quando ligado, com caixa de selecao bem visivel no foco. */
+    /** Fundo para botoes toggle: vidro translucido quando desligado, azul Frutiger Aero brilhante quando ligado, Outer Glow no foco. */
     public static StateListDrawable toggleBg(Context c) {
+        int r = dp(c, 12);
+        int glowPad = dp(c, 5);
         StateListDrawable s = new StateListDrawable();
-        // Ligado + Focado: botao escuro C0 com moldura interna clara C3 bem nitida
+        // Ligado + Focado: azul Aero brilhante + Outer Glow branco/ciano
         s.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_focused},
-                doubleBox(c, C0, C0, 0, C0, C3, 3, 3));
-        // Ligado (sem foco): escuro C0
-        s.addState(new int[]{android.R.attr.state_selected}, box(c, C0, C0, 2));
+                new GlowBoxDrawable(0xDD1A73F0, GLOW_WHITE, r, glowPad, true));
+        // Ligado (sem foco): azul Aero brilhante com gloss
+        s.addState(new int[]{android.R.attr.state_selected},
+                new GlassBoxDrawable(0xCC1A6FE6, 0x709CE6FF, dp(c, 1.2f), r, true, false));
         // Pressionado
-        s.addState(new int[]{android.R.attr.state_pressed}, box(c, C2, C0, 4));
-        // Desligado + Focado: botao claro C3 com moldura dupla escura C0 (4dp + espaco 2dp + 2dp)
+        s.addState(new int[]{android.R.attr.state_pressed},
+                new GlowBoxDrawable(0xAA2555A8, GLOW_WHITE, r, glowPad, true));
+        // Desligado + Focado: vidro claro translucido + Outer Glow ciano
         s.addState(new int[]{android.R.attr.state_focused},
-                doubleBox(c, C3, C0, 4, C3, C0, 2, 6));
-        // Desligado (sem foco): claro C3 com borda fina
-        s.addState(new int[]{}, box(c, C3, C0, 2));
+                new GlowBoxDrawable(0x551B2E4E, GLOW_CYAN, r, glowPad, false));
+        // Desligado (sem foco): vidro escuro sutil
+        s.addState(new int[]{},
+                new GlassBoxDrawable(0x38132038, 0x28FFFFFF, dp(c, 1f), r, false, false));
         return s;
     }
 
@@ -136,18 +186,21 @@ public final class Ui {
         return new ColorStateList(
                 new int[][]{
                         {android.R.attr.state_selected},
+                        {android.R.attr.state_focused},
                         {}},
-                new int[]{C3, C0});
+                new int[]{0xFFFFFFFF, 0xFFFFFFFF, C1});
     }
 
     public static TextView text(Context c, CharSequence s, float sp, int color) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        // Escala proporcional para sans-serif moderno (antes usava fonte pixel larga)
+        float scaledSp = sp <= 12f ? sp * 1.32f : sp * 1.15f;
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, scaledSp);
         t.setTextColor(color);
         t.setTypeface(font);
         t.setIncludeFontPadding(false);
-        t.setLineSpacing(0f, 1.35f);
+        t.setLineSpacing(0f, 1.25f);
         return t;
     }
 
@@ -156,8 +209,9 @@ public final class Ui {
         t.setTextColor(buttonText());
         t.setBackground(buttonBg(c));
         t.setGravity(Gravity.CENTER);
-        int p = dp(c, 10);
-        t.setPadding(p, p, p, p);
+        int ph = dp(c, 12);
+        int pv = dp(c, 10);
+        t.setPadding(ph, pv, ph, pv);
         t.setFocusable(true);
         t.setClickable(true);
         if (l != null) t.setOnClickListener(l);
@@ -196,24 +250,29 @@ public final class Ui {
     }
 
     public static TextView section(Context c, String title) {
-        TextView t = text(c, title, 10, C3);
-        t.setBackground(box(c, C0, C0, 0));
-        int p = dp(c, 8);
-        t.setPadding(p, p, p, p);
+        TextView t = text(c, title, 9.5f, 0xFF8CD8FF);
+        t.setTypeface(fontBold);
+        t.setLetterSpacing(0.08f);
+        t.setBackground(new GlassBoxDrawable(0x301B345E, 0x285CE1FF, dp(c, 1f), dp(c, 8), false, false));
+        int ph = dp(c, 10);
+        int pv = dp(c, 6);
+        t.setPadding(ph, pv, ph, pv);
         return t;
     }
 
-    public static final int ICON_CARTRIDGE = 0;
+    public static final int ICON_HOME = 0;
+    public static final int ICON_CARTRIDGE = 0; // alias
     public static final int ICON_TASKS = 1;
     public static final int ICON_GEAR = 2;
 
+    /** Botao minimalista do dock inferior: sem caixa em volta, icone Y2K/Aero com Outer Glow quando ativo. */
     public static ImageView dockButton(Context c, int iconType, View.OnClickListener l) {
         ImageView iv = new ImageView(c);
-        iv.setBackground(buttonBg(c));
-        iv.setImageDrawable(new PixelIconDrawable(iconType));
+        iv.setBackground(null);
+        iv.setImageDrawable(new AeroIconDrawable(iconType));
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int ph = dp(c, 12);
-        int pv = dp(c, 6);
+        int ph = dp(c, 8);
+        int pv = dp(c, 4);
         iv.setPadding(ph, pv, ph, pv);
         iv.setFocusable(false);
         iv.setFocusableInTouchMode(false);
@@ -229,110 +288,121 @@ public final class Ui {
         }
     }
 
-    // ---------- Drawable pixelado com cantos em degrau ----------
+    // ---------- Fundo atmosferico difuso (PS5 / Frutiger Aero) ----------
 
-    private static final class PixelBoxDrawable extends Drawable {
-        private final Paint fillPaint = new Paint();
-        private final Paint strokePaint = new Paint();
-        private final int strokePx;
-        private final int unit;
-        private final Path outerPath = new Path();
-        private final Path innerPath = new Path();
-        private boolean hasInner;
+    private static final class AmbientAeroDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Shader baseGrad;
+        private Shader blob1, blob2, blob3;
 
-        PixelBoxDrawable(int fillColor, int strokeColor, int strokePx, int unit) {
-            this.strokePx = strokePx;
-            this.unit = unit;
-            fillPaint.setAntiAlias(false);
+        @Override
+        protected void onBoundsChange(Rect b) {
+            super.onBoundsChange(b);
+            int w = Math.max(1, b.width());
+            int h = Math.max(1, b.height());
+            baseGrad = new LinearGradient(0, 0, w * 0.25f, h,
+                    new int[]{0xFF060B18, 0xFF0C1730, 0xFF081022},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+            // Ponto difuso azul-ciano no canto superior esquerdo
+            blob1 = new RadialGradient(w * 0.16f, h * 0.18f, Math.max(w, h) * 0.58f,
+                    new int[]{0x481E78FF, 0x1A0EA5E9, 0x00000000},
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+            // Ponto difuso violeta-indigo no canto direito
+            blob2 = new RadialGradient(w * 0.86f, h * 0.34f, Math.max(w, h) * 0.52f,
+                    new int[]{0x426D28D9, 0x183B82F6, 0x00000000},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+            // Ponto difuso aqua/turquesa suave na parte inferior central
+            blob3 = new RadialGradient(w * 0.50f, h * 0.92f, Math.max(w, h) * 0.55f,
+                    new int[]{0x3006B6D4, 0x101E40AF, 0x00000000},
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (baseGrad != null) {
+                paint.setShader(baseGrad);
+                canvas.drawRect(b, paint);
+            }
+            if (blob1 != null) {
+                paint.setShader(blob1);
+                canvas.drawRect(b, paint);
+            }
+            if (blob2 != null) {
+                paint.setShader(blob2);
+                canvas.drawRect(b, paint);
+            }
+            if (blob3 != null) {
+                paint.setShader(blob3);
+                canvas.drawRect(b, paint);
+            }
+            paint.setShader(null);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter cf) {
+            paint.setColorFilter(cf);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.OPAQUE;
+        }
+    }
+
+    // ---------- Caixa de vidro translucido com brilho Aero ----------
+
+    private static final class GlassBoxDrawable extends Drawable {
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int radius;
+        private final boolean glossy;
+        private final RectF rect = new RectF();
+        private final RectF glossRect = new RectF();
+        private final Path clipPath = new Path();
+
+        GlassBoxDrawable(int fillColor, int strokeColor, int strokePx, int radius, boolean glossy, boolean unused) {
+            this.radius = radius;
+            this.glossy = glossy;
             fillPaint.setStyle(Paint.Style.FILL);
             fillPaint.setColor(fillColor);
-            strokePaint.setAntiAlias(false);
-            strokePaint.setStyle(Paint.Style.FILL);
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(strokePx);
             strokePaint.setColor(strokeColor);
+            glossPaint.setStyle(Paint.Style.FILL);
         }
 
         @Override
         protected void onBoundsChange(Rect b) {
             super.onBoundsChange(b);
-            int w = b.width();
-            int h = b.height();
-            outerPath.reset();
-            innerPath.reset();
-            hasInner = false;
-            if (w <= 0 || h <= 0) return;
-
-            int u = Math.min(unit, Math.min(w, h) / 6);
-            if (u < 1) u = 1;
-            buildTwoStep(outerPath, b.left, b.top, b.right, b.bottom, u);
-
-            if (strokePx > 0) {
-                int s = Math.min(strokePx, Math.min(w, h) / 3);
-                int il = b.left + s;
-                int it = b.top + s;
-                int ir = b.right - s;
-                int ib = b.bottom - s;
-                if (ir > il && ib > it) {
-                    int iu = Math.min(u, Math.min(ir - il, ib - it) / 4);
-                    buildOneStep(innerPath, il, it, ir, ib, iu);
-                    hasInner = true;
-                }
+            float inset = strokePaint.getStrokeWidth() * 0.5f;
+            rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset);
+            clipPath.reset();
+            clipPath.addRoundRect(rect, radius, radius, Path.Direction.CW);
+            if (glossy && rect.height() > 2) {
+                glossRect.set(rect.left, rect.top, rect.right, rect.top + rect.height() * 0.52f);
+                glossPaint.setShader(new LinearGradient(0, glossRect.top, 0, glossRect.bottom,
+                        0x48FFFFFF, 0x05FFFFFF, Shader.TileMode.CLAMP));
             }
-        }
-
-        /** Cantos arredondados em 2 degraus de pixel (..######.. / .#OOOOOO#. / #OOOOOOOO#). */
-        private static void buildTwoStep(Path p, int l, int t, int r, int b, int u) {
-            int u2 = u * 2;
-            p.moveTo(l + u2, t);
-            p.lineTo(r - u2, t);
-            p.lineTo(r - u2, t + u);
-            p.lineTo(r - u, t + u);
-            p.lineTo(r - u, t + u2);
-            p.lineTo(r, t + u2);
-            p.lineTo(r, b - u2);
-            p.lineTo(r - u, b - u2);
-            p.lineTo(r - u, b - u);
-            p.lineTo(r - u2, b - u);
-            p.lineTo(r - u2, b);
-            p.lineTo(l + u2, b);
-            p.lineTo(l + u2, b - u);
-            p.lineTo(l + u, b - u);
-            p.lineTo(l + u, b - u2);
-            p.lineTo(l, b - u2);
-            p.lineTo(l, t + u2);
-            p.lineTo(l + u, t + u2);
-            p.lineTo(l + u, t + u);
-            p.lineTo(l + u2, t + u);
-            p.close();
-        }
-
-        /** Contorno interno em 1 degrau de pixel para casar com a borda externa. */
-        private static void buildOneStep(Path p, int l, int t, int r, int b, int u) {
-            if (u <= 0) {
-                p.addRect(l, t, r, b, Path.Direction.CW);
-                return;
-            }
-            p.moveTo(l + u, t);
-            p.lineTo(r - u, t);
-            p.lineTo(r - u, t + u);
-            p.lineTo(r, t + u);
-            p.lineTo(r, b - u);
-            p.lineTo(r - u, b - u);
-            p.lineTo(r - u, b);
-            p.lineTo(l + u, b);
-            p.lineTo(l + u, b - u);
-            p.lineTo(l, b - u);
-            p.lineTo(l, t + u);
-            p.lineTo(l + u, t + u);
-            p.close();
         }
 
         @Override
         public void draw(Canvas canvas) {
-            if (strokePx > 0) {
-                canvas.drawPath(outerPath, strokePaint);
-                if (hasInner) canvas.drawPath(innerPath, fillPaint);
-            } else {
-                canvas.drawPath(outerPath, fillPaint);
+            canvas.drawRoundRect(rect, radius, radius, fillPaint);
+            if (glossy && rect.height() > 2) {
+                int save = canvas.save();
+                canvas.clipPath(clipPath);
+                canvas.drawRect(glossRect, glossPaint);
+                canvas.restoreToCount(save);
+            }
+            if (strokePaint.getStrokeWidth() > 0 && Color.alpha(strokePaint.getColor()) > 0) {
+                canvas.drawRoundRect(rect, radius, radius, strokePaint);
             }
         }
 
@@ -354,76 +424,108 @@ public final class Ui {
         }
     }
 
-    /** Icones pixel art 16x16 para o mini dock (invertem de cor automaticamente quando selecionados). */
-    private static final class PixelIconDrawable extends Drawable {
-        private static final String[][] PATTERNS = {
-                // 0: Fita / Cartucho de Game Boy
-                {
-                        "..##########....",
-                        "..###########...",
-                        "..############..",
-                        "..##........##..",
-                        "..############..",
-                        "..##........##..",
-                        "..##.######.##..",
-                        "..##.#....#.##..",
-                        "..##.#....#.##..",
-                        "..##.#....#.##..",
-                        "..##.######.##..",
-                        "..##........##..",
-                        "..##...##...##..",
-                        "..##........##..",
-                        "..############..",
-                        "................"
-                },
-                // 1: Dois quadrados sobrepostos (Task Manager)
-                {
-                        "................",
-                        ".....#########..",
-                        ".....#.......#..",
-                        ".....#.......#..",
-                        ".....#.......#..",
-                        "..#########..#..",
-                        "..#.......#..#..",
-                        "..#.......#..#..",
-                        "..#.......#..#..",
-                        "..#.......####..",
-                        "..#.......#.....",
-                        "..#.......#.....",
-                        "..#.......#.....",
-                        "..#########.....",
-                        "................",
-                        "................"
-                },
-                // 2: Engrenagem (Ajustes)
-                {
-                        "......####......",
-                        "......####......",
-                        "..##..####..##..",
-                        ".##############.",
-                        "..############..",
-                        "...####..####...",
-                        "######....######",
-                        "#####......#####",
-                        "#####......#####",
-                        "######....######",
-                        "...####..####...",
-                        "..############..",
-                        ".##############.",
-                        "..##..####..##..",
-                        "......####......",
-                        "......####......"
+    // ---------- Caixa com cursor Outer Glow luminoso ----------
+
+    private static final class GlowBoxDrawable extends Drawable {
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int glowColor;
+        private final int radius;
+        private final int glowPad;
+        private final boolean glossy;
+        private final RectF inner = new RectF();
+        private final RectF ring = new RectF();
+        private final RectF glossRect = new RectF();
+        private final Path clipPath = new Path();
+
+        GlowBoxDrawable(int fillColor, int glowColor, int radius, int glowPad, boolean glossy) {
+            this.glowColor = glowColor;
+            this.radius = radius;
+            this.glowPad = glowPad;
+            this.glossy = glossy;
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(fillColor);
+            glowPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setColor(0xF0F4FCFF);
+            glossPaint.setStyle(Paint.Style.FILL);
+        }
+
+        @Override
+        protected void onBoundsChange(Rect b) {
+            super.onBoundsChange(b);
+            int p = Math.min(glowPad, Math.min(b.width(), b.height()) / 6);
+            inner.set(b.left + p, b.top + p, b.right - p, b.bottom - p);
+            clipPath.reset();
+            clipPath.addRoundRect(inner, radius, radius, Path.Direction.CW);
+            if (glossy && inner.height() > 2) {
+                glossRect.set(inner.left, inner.top, inner.right, inner.top + inner.height() * 0.5f);
+                glossPaint.setShader(new LinearGradient(0, glossRect.top, 0, glossRect.bottom,
+                        0x44FFFFFF, 0x04FFFFFF, Shader.TileMode.CLAMP));
+            }
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            int rgb = glowColor & 0x00FFFFFF;
+            // Halo difuso Outer Glow em 4 camadas suaves (100% hardware-accelerated)
+            int[] alphas = {0x16, 0x2C, 0x4E, 0x88};
+            float[] spreads = {glowPad * 0.95f, glowPad * 0.65f, glowPad * 0.38f, glowPad * 0.16f};
+            float[] widths = {glowPad * 0.75f, glowPad * 0.55f, glowPad * 0.42f, glowPad * 0.28f};
+            for (int i = 0; i < alphas.length; i++) {
+                glowPaint.setColor((alphas[i] << 24) | rgb);
+                glowPaint.setStrokeWidth(Math.max(1.5f, widths[i]));
+                float sp = spreads[i];
+                ring.set(inner.left - sp * 0.5f, inner.top - sp * 0.5f,
+                        inner.right + sp * 0.5f, inner.bottom + sp * 0.5f);
+                float rr = radius + sp * 0.4f;
+                canvas.drawRoundRect(ring, rr, rr, glowPaint);
+            }
+
+            if (Color.alpha(fillPaint.getColor()) > 0) {
+                canvas.drawRoundRect(inner, radius, radius, fillPaint);
+                if (glossy && inner.height() > 2) {
+                    int save = canvas.save();
+                    canvas.clipPath(clipPath);
+                    canvas.drawRect(glossRect, glossPaint);
+                    canvas.restoreToCount(save);
                 }
-        };
+            }
 
-        private final String[] grid;
-        private final Paint paint = new Paint();
+            // Borda luminosa nitida
+            rimPaint.setStrokeWidth(Math.max(2f, glowPad * 0.34f));
+            canvas.drawRoundRect(inner, radius, radius, rimPaint);
+        }
 
-        PixelIconDrawable(int type) {
-            this.grid = PATTERNS[Math.max(0, Math.min(PATTERNS.length - 1, type))];
-            paint.setAntiAlias(false);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(C0);
+        @Override
+        public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter cf) {
+            fillPaint.setColorFilter(cf);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    // ---------- Icones vetoriais modernos Y2K / Frutiger Aero para o dock ----------
+
+    private static final class AeroIconDrawable extends Drawable {
+        private final int type;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean active;
+
+        AeroIconDrawable(int type) {
+            this.type = type;
         }
 
         @Override
@@ -433,18 +535,17 @@ public final class Ui {
 
         @Override
         protected boolean onStateChange(int[] state) {
-            boolean inv = false;
+            boolean want = false;
             for (int s : state) {
                 if (s == android.R.attr.state_selected
                         || s == android.R.attr.state_pressed
                         || s == android.R.attr.state_focused) {
-                    inv = true;
+                    want = true;
                     break;
                 }
             }
-            int want = inv ? C3 : C0;
-            if (paint.getColor() != want) {
-                paint.setColor(want);
+            if (active != want) {
+                active = want;
                 invalidateSelf();
                 return true;
             }
@@ -454,24 +555,100 @@ public final class Ui {
         @Override
         public void draw(Canvas canvas) {
             Rect b = getBounds();
-            int size = Math.min(b.width(), b.height());
-            if (size <= 0) return;
-            float cell = size / 16f;
-            float ox = b.left + (b.width() - size) * 0.5f;
-            float oy = b.top + (b.height() - size) * 0.5f;
-            for (int y = 0; y < 16; y++) {
-                String row = grid[y];
-                for (int x = 0; x < 16; x++) {
-                    if (row.charAt(x) == '#') {
-                        canvas.drawRect(
-                                Math.round(ox + x * cell),
-                                Math.round(oy + y * cell),
-                                Math.round(ox + (x + 1) * cell),
-                                Math.round(oy + (y + 1) * cell),
-                                paint);
-                    }
-                }
+            float size = Math.min(b.width(), b.height());
+            if (size <= 2f) return;
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float r = size * 0.42f;
+
+            // Outer Glow suave por tras do icone quando ativo (sem caixa)
+            if (active) {
+                glowPaint.setShader(new RadialGradient(cx, cy, size * 0.62f,
+                        new int[]{0x755CE1FF, 0x263898FF, 0x00000000},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, size * 0.62f, glowPaint);
+                glowPaint.setShader(null);
             }
+
+            // Gradiente Aero metalico/vidro no icone
+            if (active) {
+                paint.setShader(new LinearGradient(cx, cy - r, cx, cy + r,
+                        0xFFFFFFFF, 0xFF9EE8FF, Shader.TileMode.CLAMP));
+            } else {
+                paint.setShader(new LinearGradient(cx, cy - r, cx, cy + r,
+                        0x99DCEBFF, 0x667FA4CC, Shader.TileMode.CLAMP));
+            }
+
+            if (type == ICON_HOME) {
+                drawHome(canvas, cx, cy, r);
+            } else if (type == ICON_TASKS) {
+                drawTasks(canvas, cx, cy, r);
+            } else {
+                drawGear(canvas, cx, cy, r);
+            }
+            paint.setShader(null);
+        }
+
+        private void drawHome(Canvas cv, float cx, float cy, float r) {
+            // Telhado + corpo arredondado moderno (estilo Y2K/Aero)
+            Path roof = new Path();
+            roof.moveTo(cx, cy - r * 0.98f);
+            roof.lineTo(cx + r * 0.98f, cy - r * 0.05f);
+            roof.lineTo(cx + r * 0.72f, cy - r * 0.05f);
+            roof.lineTo(cx + r * 0.72f, cy + r * 0.88f);
+            roof.lineTo(cx + r * 0.24f, cy + r * 0.88f);
+            roof.lineTo(cx + r * 0.24f, cy + r * 0.28f);
+            roof.lineTo(cx - r * 0.24f, cy + r * 0.28f);
+            roof.lineTo(cx - r * 0.24f, cy + r * 0.88f);
+            roof.lineTo(cx - r * 0.72f, cy + r * 0.88f);
+            roof.lineTo(cx - r * 0.72f, cy - r * 0.05f);
+            roof.lineTo(cx - r * 0.98f, cy - r * 0.05f);
+            roof.close();
+            paint.setStyle(Paint.Style.FILL);
+            cv.drawPath(roof, paint);
+
+            // Brilho especular suave no topo do telhado
+            if (active) {
+                sheenPaint.setStyle(Paint.Style.STROKE);
+                sheenPaint.setStrokeWidth(Math.max(1.5f, r * 0.14f));
+                sheenPaint.setColor(0x99FFFFFF);
+                cv.drawLine(cx - r * 0.45f, cy - r * 0.48f, cx, cy - r * 0.86f, sheenPaint);
+            }
+        }
+
+        private void drawTasks(Canvas cv, float cx, float cy, float r) {
+            float sw = Math.max(2f, r * 0.22f);
+            float rad = r * 0.22f;
+            // Quadrado de tras (canto superior direito)
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(sw);
+            RectF back = new RectF(cx - r * 0.22f, cy - r * 0.85f, cx + r * 0.85f, cy + r * 0.22f);
+            cv.drawRoundRect(back, rad, rad, paint);
+
+            // Quadrado da frente (canto inferior esquerdo, vidro preenchido suave + borda)
+            RectF front = new RectF(cx - r * 0.85f, cy - r * 0.22f, cx + r * 0.22f, cy + r * 0.85f);
+            sheenPaint.setStyle(Paint.Style.FILL);
+            sheenPaint.setColor(active ? 0x557BE6FF : 0x268BB4D9);
+            cv.drawRoundRect(front, rad, rad, sheenPaint);
+            cv.drawRoundRect(front, rad, rad, paint);
+        }
+
+        private void drawGear(Canvas cv, float cx, float cy, float r) {
+            paint.setStyle(Paint.Style.FILL);
+            // 8 dentes suaves ao redor
+            float toothW = r * 0.34f;
+            float toothH = r * 0.32f;
+            for (int i = 0; i < 8; i++) {
+                cv.save();
+                cv.rotate(i * 45f, cx, cy);
+                RectF t = new RectF(cx - toothW * 0.5f, cy - r * 0.98f, cx + toothW * 0.5f, cy - r * 0.98f + toothH);
+                cv.drawRoundRect(t, toothW * 0.3f, toothW * 0.3f, paint);
+                cv.restore();
+            }
+            // Anel central da engrenagem
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(r * 0.36f);
+            cv.drawCircle(cx, cy, r * 0.54f, paint);
         }
 
         @Override
@@ -490,12 +667,12 @@ public final class Ui {
         }
     }
 
-    // ---------- Dialogos ----------
+    // ---------- Dialogos (vidro escuro translucido moderno) ----------
 
     private static LinearLayout panel(Context c) {
         LinearLayout p = vbox(c);
-        p.setBackground(box(c, C2, C0, 4));
-        int pad = dp(c, 12);
+        p.setBackground(new GlassBoxDrawable(GLASS_BG_STRONG, 0x607CC8FF, dp(c, 1.5f), dp(c, 16), true, false));
+        int pad = dp(c, 14);
         p.setPadding(pad, pad, pad, pad);
         return p;
     }
@@ -508,7 +685,7 @@ public final class Ui {
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             int screenW = a.getResources().getDisplayMetrics().widthPixels;
-            w.setLayout(Math.min(dp(a, 380), (int) (screenW * 0.92f)), WRAP);
+            w.setLayout(Math.min(dp(a, 400), (int) (screenW * 0.92f)), WRAP);
         }
         return d;
     }
@@ -517,7 +694,8 @@ public final class Ui {
         LinearLayout box = panel(a);
         if (title != null) {
             TextView t = text(a, title, 10, C0);
-            box.addView(t, margins(lp(MATCH, WRAP), a, 0, 0, 0, 8));
+            t.setTypeface(fontBold);
+            box.addView(t, margins(lp(MATCH, WRAP), a, 2, 0, 2, 10));
         }
         ScrollView sv = new ScrollView(a);
         LinearLayout list = vbox(a);
@@ -539,7 +717,7 @@ public final class Ui {
 
     public static void confirm(Activity a, String msg, Runnable yes) {
         LinearLayout box = panel(a);
-        box.addView(text(a, msg, 9, C0), margins(lp(MATCH, WRAP), a, 0, 0, 0, 12));
+        box.addView(text(a, msg, 9.5f, C0), margins(lp(MATCH, WRAP), a, 2, 0, 2, 14));
         LinearLayout row = hbox(a);
         final Dialog[] d = new Dialog[1];
         TextView no = button(a, "NAO", v -> d[0].dismiss());
@@ -557,20 +735,16 @@ public final class Ui {
 
     public static void info(Activity a, String title, String body) {
         LinearLayout box = panel(a);
-        box.addView(text(a, title, 10, C0), margins(lp(MATCH, WRAP), a, 0, 0, 0, 8));
+        TextView t = text(a, title, 10, C0);
+        t.setTypeface(fontBold);
+        box.addView(t, margins(lp(MATCH, WRAP), a, 2, 0, 2, 10));
         ScrollView sv = new ScrollView(a);
-        TextView t = new TextView(a);
-        t.setText(body);
-        t.setTextColor(C0);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        t.setTypeface(Typeface.MONOSPACE);
-        t.setTextIsSelectable(false);
-        sv.addView(t);
-        int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.55f);
-        box.addView(sv, lp(MATCH, maxH));
+        TextView msg = text(a, body, 8, C1);
+        sv.addView(msg);
+        box.addView(sv, lp(MATCH, dp(a, 240)));
         final Dialog[] d = new Dialog[1];
         TextView ok = button(a, "OK", v -> d[0].dismiss());
-        box.addView(ok, margins(lp(MATCH, WRAP), a, 0, 8, 0, 0));
+        box.addView(ok, margins(lp(MATCH, WRAP), a, 0, 12, 0, 0));
         d[0] = dialog(a, box);
         d[0].show();
         ok.requestFocus();

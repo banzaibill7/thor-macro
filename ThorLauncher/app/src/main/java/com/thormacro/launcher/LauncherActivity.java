@@ -52,7 +52,7 @@ public class LauncherActivity extends Activity {
         void onHide();
     }
 
-    private static final int[] DOCK_ICONS = {Ui.ICON_CARTRIDGE, Ui.ICON_TASKS, Ui.ICON_GEAR};
+    private static final int[] DOCK_ICONS = {Ui.ICON_HOME, Ui.ICON_TASKS, Ui.ICON_GEAR};
 
     private Tab[] tabs;
     private AppsTab appsTab;
@@ -98,16 +98,18 @@ public class LauncherActivity extends Activity {
         Ui.init(this);
 
         LinearLayout root = Ui.vbox(this);
-        root.setBackgroundColor(Ui.C2);
-        int pad = Ui.dp(this, 6);
-        root.setPadding(pad, pad, pad, pad);
+        root.setBackground(Ui.ambientBg());
+        int pad = Ui.dp(this, 8);
+        root.setPadding(pad, Ui.dp(this, 6), pad, Ui.dp(this, 6));
 
-        // Barra de status (bloqueada para D-pad: toque em THOR MACRO abre/fecha notificacoes)
+        // Barra de status minimalista translucida (bloqueada para D-pad: toque em THOR MACRO abre/fecha notificacoes)
         LinearLayout bar = Ui.hbox(this);
         bar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        bar.setBackground(Ui.box(this, Ui.C0, Ui.C0, 0));
-        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 7), Ui.dp(this, 8), Ui.dp(this, 7));
-        TextView brand = Ui.text(this, "THOR MACRO", 9, Ui.C3);
+        bar.setBackground(null);
+        bar.setPadding(Ui.dp(this, 6), Ui.dp(this, 3), Ui.dp(this, 6), Ui.dp(this, 4));
+        TextView brand = Ui.text(this, "THOR MACRO", 9.5f, Ui.C0);
+        brand.setTypeface(Ui.fontBold);
+        brand.setLetterSpacing(0.08f);
         brand.setOnClickListener(v -> toggleNotif());
         brand.setFocusable(false);
         brand.setFocusableInTouchMode(false);
@@ -120,16 +122,16 @@ public class LauncherActivity extends Activity {
 
         content = new FrameLayout(this);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
-        clp.topMargin = Ui.dp(this, 6);
+        clp.topMargin = Ui.dp(this, 2);
         root.addView(content, clp);
 
         notifTab = new NotifTab(this);
         notifTab.view().setVisibility(View.GONE);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
-        nlp.topMargin = Ui.dp(this, 6);
+        nlp.topMargin = Ui.dp(this, 2);
         root.addView(notifTab.view(), nlp);
 
-        // Mini Dock inferior (sem caixa externa, apenas os icones lado a lado; bloqueado para D-pad)
+        // Mini Dock inferior compacto e moderno (sem caixa em volta, apenas os 3 icones Y2K/Aero com Outer Glow no ativo)
         dockWrap = Ui.hbox(this);
         dockWrap.setGravity(Gravity.CENTER);
         dockWrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
@@ -137,12 +139,12 @@ public class LauncherActivity extends Activity {
         for (int i = 0; i < DOCK_ICONS.length; i++) {
             final int idx = i;
             ImageView btn = Ui.dockButton(this, DOCK_ICONS[i], v -> selectTab(idx));
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 60), Ui.dp(this, 36));
-            blp.setMargins(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 30));
+            blp.setMargins(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
             dockWrap.addView(btn, blp);
             tabButtons[i] = btn;
         }
-        root.addView(dockWrap, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), this, 0, 6, 0, 0));
+        root.addView(dockWrap, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), this, 0, 4, 0, 0));
 
         setContentView(root);
 
@@ -186,7 +188,7 @@ public class LauncherActivity extends Activity {
     }
 
     private TextView statusText(LinearLayout bar) {
-        TextView t = Ui.text(this, "", 8, Ui.C3);
+        TextView t = Ui.text(this, "", 8.5f, Ui.C1);
         bar.addView(t, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), this, 10, 0, 0, 0));
         return t;
     }

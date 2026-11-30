@@ -331,39 +331,40 @@ final class ScraperSection {
     }
 
     /**
-     * Barra de progresso pixelada estilo indicador de bateria:
-     * a porcentagem no centro inverte de cor (C0 <-> C3) exatamente onde o preenchimento passa!
+     * Barra de progresso moderna Frutiger Aero estilo indicador de bateria:
+     * a porcentagem no centro muda de cor exatamente onde o preenchimento passa!
      */
     private static final class PixelProgressBar extends View {
-        private final Paint fillPaint = new Paint();
-        private final Paint textLight = new Paint();
-        private final Paint textDark = new Paint();
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textOnFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textOnEmpty = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path clipPath = new android.graphics.Path();
+        private final android.graphics.RectF innerRect = new android.graphics.RectF();
         private float progress = 0f;
         private final int insetPx;
+        private final float radiusPx;
 
         PixelProgressBar(Context c) {
             super(c);
-            setBackground(Ui.box(c, Ui.C3, Ui.C0, 2));
+            setBackground(Ui.box(c, Ui.C3, Ui.C0, 1.5f));
             insetPx = Math.max(2, Ui.dp(c, 2));
+            radiusPx = Ui.dp(c, 10);
 
-            fillPaint.setAntiAlias(false);
             fillPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setColor(Ui.C0);
+            fillPaint.setColor(Ui.GLOW_CYAN);
 
-            Typeface tf = Ui.font != null ? Ui.font : Typeface.MONOSPACE;
-            float sp = Ui.dp(c, 9);
+            Typeface tf = Ui.fontBold != null ? Ui.fontBold : Typeface.DEFAULT_BOLD;
+            float sp = Ui.dp(c, 12);
 
-            textDark.setAntiAlias(false);
-            textDark.setColor(Ui.C0);
-            textDark.setTypeface(tf);
-            textDark.setTextAlign(Paint.Align.CENTER);
-            textDark.setTextSize(sp);
+            textOnEmpty.setColor(Ui.C0);
+            textOnEmpty.setTypeface(tf);
+            textOnEmpty.setTextAlign(Paint.Align.CENTER);
+            textOnEmpty.setTextSize(sp);
 
-            textLight.setAntiAlias(false);
-            textLight.setColor(Ui.C3);
-            textLight.setTypeface(tf);
-            textLight.setTextAlign(Paint.Align.CENTER);
-            textLight.setTextSize(sp);
+            textOnFill.setColor(0xFF061024);
+            textOnFill.setTypeface(tf);
+            textOnFill.setTextAlign(Paint.Align.CENTER);
+            textOnFill.setTextSize(sp);
         }
 
         void setProgress(float fraction) {
@@ -387,27 +388,37 @@ final class ScraperSection {
             int innerB = h - insetPx;
             int fillR = innerL + Math.round((innerR - innerL) * progress);
 
+            innerRect.set(innerL, innerT, innerR, innerB);
+            clipPath.reset();
+            clipPath.addRoundRect(innerRect, radiusPx, radiusPx, android.graphics.Path.Direction.CW);
+
             if (fillR > innerL) {
+                fillPaint.setShader(new android.graphics.LinearGradient(innerL, innerT, innerL, innerB,
+                        0xFF6EEBFF, 0xFF1D88FF, android.graphics.Shader.TileMode.CLAMP));
+                canvas.save();
+                canvas.clipPath(clipPath);
                 canvas.drawRect(innerL, innerT, fillR, innerB, fillPaint);
+                canvas.restore();
+                fillPaint.setShader(null);
             }
 
             String pct = Math.round(progress * 100f) + "%";
-            Paint.FontMetrics fm = textDark.getFontMetrics();
+            Paint.FontMetrics fm = textOnEmpty.getFontMetrics();
             float cx = w * 0.5f;
             float cy = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
 
-            // Parte preenchida: texto claro (C3) sobre fundo escuro (C0)
+            // Parte preenchida: texto escuro sobre o gradiente ciano brilhante
             if (fillR > innerL) {
                 canvas.save();
                 canvas.clipRect(innerL, innerT, fillR, innerB);
-                canvas.drawText(pct, cx, cy, textLight);
+                canvas.drawText(pct, cx, cy, textOnFill);
                 canvas.restore();
             }
-            // Parte vazia: texto escuro (C0) sobre fundo claro (C3)
+            // Parte vazia: texto branco sobre o vidro escuro
             if (fillR < innerR) {
                 canvas.save();
                 canvas.clipRect(fillR, innerT, innerR, innerB);
-                canvas.drawText(pct, cx, cy, textDark);
+                canvas.drawText(pct, cx, cy, textOnEmpty);
                 canvas.restore();
             }
         }

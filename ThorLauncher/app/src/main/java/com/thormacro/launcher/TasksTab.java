@@ -96,8 +96,8 @@ final class TasksTab implements LauncherActivity.Tab {
 
     private View row(Tasks.T t, int bottom) {
         LinearLayout r = Ui.hbox(a);
-        r.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
-        int p = Ui.dp(a, 6);
+        r.setBackground(Ui.cardBg(a));
+        int p = Ui.dp(a, 8);
         r.setPadding(p, p, p, p);
 
         ImageView iv = new ImageView(a);

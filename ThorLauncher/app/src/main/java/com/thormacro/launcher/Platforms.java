@@ -434,95 +434,214 @@ public final class Platforms {
         return resolveEmulator(c, spec);
     }
 
-    /** Gera um emblema pixelado estilo cartucho Game Boy original (retangular, recorte so no canto superior direito). */
+    /** Cores caracteristicas por console para os emblemas Y2K / Frutiger Aero. */
+    private static int[] aeroColors(String id) {
+        if (id == null) return new int[]{0xFF38BDF8, 0xFF1D4ED8};
+        switch (id) {
+            case "gb":     return new int[]{0xFF6EE7B7, 0xFF047857};
+            case "gbc":    return new int[]{0xFFA78BFA, 0xFF4F46E5};
+            case "gba":    return new int[]{0xFF818CF8, 0xFF3730A3};
+            case "nds":    return new int[]{0xFF93C5FD, 0xFF1D4ED8};
+            case "3ds":    return new int[]{0xFFF87171, 0xFFB91C1C};
+            case "switch": return new int[]{0xFFFB7185, 0xFFE11D48};
+            case "nes":    return new int[]{0xFFEF4444, 0xFF991B1B};
+            case "snes":   return new int[]{0xFFC084FC, 0xFF6D28D9};
+            case "n64":    return new int[]{0xFF34D399, 0xFF1D4ED8};
+            case "gc":     return new int[]{0xFF8B5CF6, 0xFF4338CA};
+            case "wii":    return new int[]{0xFF7DD3FC, 0xFF0284C7};
+            case "wiiu":   return new int[]{0xFF38BDF8, 0xFF0369A1};
+            case "psp":    return new int[]{0xFF60A5FA, 0xFF1E3A8A};
+            case "ps1":    return new int[]{0xFF94A3B8, 0xFF334155};
+            case "ps2":    return new int[]{0xFF3B82F6, 0xFF1E3A8A};
+            case "ps3":    return new int[]{0xFF475569, 0xFF0F172A};
+            case "gg":     return new int[]{0xFF38BDF8, 0xFF2563EB};
+            case "sms":    return new int[]{0xFF60A5FA, 0xFF1D4ED8};
+            case "md":     return new int[]{0xFF818CF8, 0xFF1E1B4B};
+            case "saturn": return new int[]{0xFF64748B, 0xFF1E293B};
+            case "dc":     return new int[]{0xFFFB923C, 0xFFEA580C};
+            case "pce":    return new int[]{0xFFFBBF24, 0xFFD97706};
+            case "neogeo": return new int[]{0xFFFACC15, 0xFFB45309};
+            case "arcade": return new int[]{0xFFF472B6, 0xFFBE185D};
+            default:       return new int[]{0xFF38BDF8, 0xFF1D4ED8};
+        }
+    }
+
+    /** Gera um emblema moderno Y2K / Frutiger Aero (orbe/vidro brilhante com reflexo especular). */
     public static synchronized Bitmap badgeBitmap(Context c, Spec spec) {
         Bitmap cached = BADGE_CACHE.get(spec.id);
         if (cached != null && !cached.isRecycled()) return cached;
 
-        Bitmap bmp = blankCartridgeBitmap().copy(Bitmap.Config.ARGB_8888, true);
+        int size = 220;
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bmp);
+        int[] cols = aeroColors(spec.id);
 
-        // Sigla da plataforma centralizada na label (24..136, 60..152 -> centro 80, 106)
-        Paint tp = new Paint();
-        tp.setAntiAlias(false);
-        tp.setColor(Ui.C0);
-        tp.setTypeface(Ui.font != null ? Ui.font : Typeface.MONOSPACE);
+        float cx = size * 0.5f;
+        float cy = size * 0.5f;
+        float pad = 16f;
+        android.graphics.RectF card = new android.graphics.RectF(pad, pad, size - pad, size - pad);
+        float rad = 46f;
+
+        // Sombra suave inferior
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.RadialGradient(cx, cy + 12f, size * 0.48f,
+                new int[]{(cols[0] & 0x00FFFFFF) | 0x55000000, 0x00000000},
+                new float[]{0.4f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy + 8f, size * 0.48f, p);
+
+        // Corpo principal com gradiente brilhante Frutiger Aero
+        p.setShader(new android.graphics.LinearGradient(pad, pad, size - pad, size - pad,
+                cols[0], cols[1], android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRoundRect(card, rad, rad, p);
+
+        // Reflexo de vidro especular na metade superior (estilo Y2K / Aero)
+        android.graphics.Path clip = new android.graphics.Path();
+        clip.addRoundRect(card, rad, rad, android.graphics.Path.Direction.CW);
+        int save = cv.save();
+        cv.clipPath(clip);
+        Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
+        gloss.setShader(new android.graphics.LinearGradient(0, pad, 0, cy + 16f,
+                0x88FFFFFF, 0x08FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        android.graphics.RectF oval = new android.graphics.RectF(pad - 36f, pad - 44f, size - pad + 36f, cy + 12f);
+        cv.drawOval(oval, gloss);
+        // Reflexo sutil inferior (luz rebatida)
+        gloss.setShader(new android.graphics.LinearGradient(0, size - pad - 36f, 0, size - pad,
+                0x00FFFFFF, 0x38FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRect(pad, size - pad - 36f, size - pad, size - pad, gloss);
+        cv.restoreToCount(save);
+
+        // Borda fina de vidro luminoso
+        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rim.setStyle(Paint.Style.STROKE);
+        rim.setStrokeWidth(3.5f);
+        rim.setColor(0x90FFFFFF);
+        cv.drawRoundRect(card, rad, rad, rim);
+
+        // Sigla da plataforma centralizada com leve sombra
+        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tp.setColor(0xFFFFFFFF);
+        tp.setTypeface(Ui.fontBold != null ? Ui.fontBold : Typeface.DEFAULT_BOLD);
         tp.setTextAlign(Paint.Align.CENTER);
-        tp.setTextSize(spec.badge.length() <= 3 ? 28f : 22f);
+        tp.setTextSize(spec.badge.length() <= 3 ? 54f : spec.badge.length() <= 5 ? 42f : 34f);
+        tp.setShadowLayer(8f, 0f, 3f, 0x88000000);
         Paint.FontMetrics fm = tp.getFontMetrics();
-        float cy = 106f - (fm.ascent + fm.descent) * 0.5f;
-        cv.drawText(spec.badge, 80f, cy, tp);
+        float textY = cy - (fm.ascent + fm.descent) * 0.5f;
+        cv.drawText(spec.badge, cx, textY, tp);
 
         BADGE_CACHE.put(spec.id, bmp);
         return bmp;
     }
 
-    /** Molde base do cartucho Game Boy original (160x192, retangular, recorte apenas no canto superior direito). */
-    public static synchronized Bitmap blankCartridgeBitmap() {
-        if (blankCartridge != null && !blankCartridge.isRecycled()) return blankCartridge;
-        Bitmap bmp = Bitmap.createBitmap(160, 192, Bitmap.Config.ARGB_8888);
+    /** Placeholder moderno de vidro com gradiente da plataforma quando o jogo nao tem capa do scraper. */
+    public static Bitmap placeholderCoverBitmap(Spec spec, String title) {
+        int w = 220, h = 280;
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bmp);
-        Paint p = new Paint();
-        p.setAntiAlias(false);
+        int[] cols = aeroColors(spec != null ? spec.id : null);
+        android.graphics.RectF rect = new android.graphics.RectF(0, 0, w, h);
+        float rad = 18f;
 
-        // Contorno escuro externo: cantos retos + recorte discreto (12x12) SOMENTE no canto superior direito
-        p.setColor(Ui.C0);
-        cv.drawRect(8, 8, 140, 184, p);
-        cv.drawRect(8, 20, 152, 184, p);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.LinearGradient(0, 0, w, h,
+                (cols[0] & 0x00FFFFFF) | 0x55000000,
+                (cols[1] & 0x00FFFFFF) | 0xAA000000,
+                android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRoundRect(rect, rad, rad, p);
 
-        // Corpo plastico do cartucho (inset 4px)
-        p.setColor(Ui.C1);
-        cv.drawRect(12, 12, 136, 180, p);
-        cv.drawRect(12, 24, 148, 180, p);
+        // Reflexo Aero no topo
+        Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
+        gloss.setShader(new android.graphics.LinearGradient(0, 0, 0, h * 0.45f,
+                0x36FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRoundRect(new android.graphics.RectF(0, 0, w, h * 0.45f), rad, rad, gloss);
 
-        // Ranhuras horizontais superiores (acompanhando o recorte superior direito)
-        p.setColor(Ui.C0);
-        cv.drawRect(16, 18, 132, 22, p);
-        cv.drawRect(16, 26, 144, 30, p);
-        cv.drawRect(16, 34, 144, 38, p);
-        cv.drawRect(16, 42, 144, 46, p);
+        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rim.setStyle(Paint.Style.STROKE);
+        rim.setStrokeWidth(2f);
+        rim.setColor(0x40FFFFFF);
+        cv.drawRoundRect(new android.graphics.RectF(1, 1, w - 1, h - 1), rad, rad, rim);
 
-        // Moldura da label central (retangular ampla)
-        p.setColor(Ui.C0);
-        cv.drawRect(20, 56, 140, 156, p);
-        p.setColor(Ui.C3);
-        cv.drawRect(24, 60, 136, 152, p);
+        // Sigla pequena no topo
+        if (spec != null) {
+            Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bp.setColor(0x99FFFFFF);
+            bp.setTypeface(Ui.fontBold != null ? Ui.fontBold : Typeface.DEFAULT_BOLD);
+            bp.setTextAlign(Paint.Align.CENTER);
+            bp.setTextSize(18f);
+            cv.drawText(spec.badge, w * 0.5f, 36f, bp);
+        }
 
-        // Seta pixelada triangular na base
-        p.setColor(Ui.C0);
-        cv.drawRect(68, 164, 92, 168, p);
-        cv.drawRect(72, 168, 88, 172, p);
-        cv.drawRect(76, 172, 84, 176, p);
-
-        blankCartridge = bmp;
+        // Titulo do jogo em ate 4 linhas
+        if (title != null && !title.isEmpty()) {
+            Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tp.setColor(0xF0FFFFFF);
+            tp.setTypeface(Ui.font != null ? Ui.font : Typeface.SANS_SERIF);
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setTextSize(20f);
+            String[] words = title.split("\\s+");
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            StringBuilder cur = new StringBuilder();
+            for (String word : words) {
+                String cand = cur.length() == 0 ? word : cur + " " + word;
+                if (tp.measureText(cand) <= w - 28f) {
+                    cur = new StringBuilder(cand);
+                } else {
+                    if (cur.length() > 0) lines.add(cur.toString());
+                    cur = new StringBuilder(word);
+                    if (lines.size() == 3) break;
+                }
+            }
+            if (cur.length() > 0 && lines.size() < 4) lines.add(cur.toString());
+            float lh = 26f;
+            float startY = h * 0.54f - (lines.size() - 1) * lh * 0.5f;
+            for (int i = 0; i < lines.size(); i++) {
+                cv.drawText(lines.get(i), w * 0.5f, startY + i * lh, tp);
+            }
+        }
         return bmp;
     }
 
-    /** Cria um icone de cartucho Game Boy com a capa do jogo dentro da "label" central. */
-    public static Bitmap cartridgeWithCover(Bitmap cover) {
-        Bitmap base = blankCartridgeBitmap();
-        if (cover == null || cover.isRecycled()) return base;
-        Bitmap out = base.copy(Bitmap.Config.ARGB_8888, true);
+    /** Recorta e arredonda a capa 2D para encaixar limpa no grid estilo Nintendo Switch Online. */
+    public static Bitmap roundedCoverBitmap(Bitmap cover) {
+        if (cover == null || cover.isRecycled()) return null;
+        int w = 220, h = 280;
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(out);
+        android.graphics.Path clip = new android.graphics.Path();
+        clip.addRoundRect(new android.graphics.RectF(0, 0, w, h), 16f, 16f, android.graphics.Path.Direction.CW);
+        cv.clipPath(clip);
 
-        // Area interna da label: (24, 60) ate (136, 152) = 112 x 92
-        Rect dst = new Rect(24, 60, 136, 152);
         int cw = cover.getWidth();
         int ch = cover.getHeight();
-        int dw = dst.width();
-        int dh = dst.height();
         Rect src;
-        if (cw * dh > dw * ch) {
-            int newW = Math.max(1, ch * dw / dh);
-            int x0 = (cw - newW) / 2;
-            src = new Rect(x0, 0, x0 + newW, ch);
+        if (cw * h > w * ch) {
+            int nw = Math.max(1, ch * w / h);
+            int x0 = (cw - nw) / 2;
+            src = new Rect(x0, 0, x0 + nw, ch);
         } else {
-            int newH = Math.max(1, cw * dh / dw);
-            int y0 = Math.max(0, (ch - newH) / 3);
-            src = new Rect(0, y0, cw, Math.min(ch, y0 + newH));
+            int nh = Math.max(1, cw * h / w);
+            int y0 = Math.max(0, (ch - nh) / 3);
+            src = new Rect(0, y0, cw, Math.min(ch, y0 + nh));
         }
-        Paint imgPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-        cv.drawBitmap(cover, src, dst, imgPaint);
+        Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        cv.drawBitmap(cover, src, new Rect(0, 0, w, h), imgPaint);
+
+        // Sutil reflexo de vidro superior
+        Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
+        gloss.setShader(new android.graphics.LinearGradient(0, 0, 0, h * 0.28f,
+                0x24FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, w, h * 0.28f, gloss);
         return out;
+    }
+
+    /** Mantido para compatibilidade. */
+    public static synchronized Bitmap blankCartridgeBitmap() {
+        if (blankCartridge != null && !blankCartridge.isRecycled()) return blankCartridge;
+        blankCartridge = placeholderCoverBitmap(null, "");
+        return blankCartridge;
+    }
+
+    /** Mantido para compatibilidade: redireciona para capa arredondada moderna. */
+    public static Bitmap cartridgeWithCover(Bitmap cover) {
+        return roundedCoverBitmap(cover);
     }
 }
