@@ -153,7 +153,7 @@ final class QuickTab implements LauncherActivity.Tab {
         b.setTextSize(8);
         b.setMaxLines(2);
         b.setEllipsize(TextUtils.TruncateAt.END);
-        b.setPadding(Ui.dp(a, 6), Ui.dp(a, 14), Ui.dp(a, 6), Ui.dp(a, 14));
+        b.setPadding(Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14));
         b.setOnLongClickListener(v -> {
             a.openSettings(settingsAction);
             return true;

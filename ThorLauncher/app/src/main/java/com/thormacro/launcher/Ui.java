@@ -14,6 +14,7 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -101,13 +102,32 @@ public final class Ui {
                 new int[]{C3, C3, C3, C0});
     }
 
-    /** Fundo para botoes toggle (Wi-Fi, BT, etc.): claro quando desligado (mesmo focado), escuro so quando ligado. */
+    /** Caixa dupla para destacar claramente o foco do D-pad em botoes toggle (ligados ou desligados). */
+    private static Drawable doubleBox(Context c, int outerFill, int outerStroke, float outerStrokeDp,
+                                      int innerFill, int innerStroke, float innerStrokeDp, int insetDp) {
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{
+                box(c, outerFill, outerStroke, outerStrokeDp),
+                box(c, innerFill, innerStroke, innerStrokeDp)
+        });
+        int ins = dp(c, insetDp);
+        ld.setLayerInset(1, ins, ins, ins, ins);
+        return ld;
+    }
+
+    /** Fundo para botoes toggle (Wi-Fi, BT, etc.): claro quando desligado, escuro quando ligado, com caixa de selecao bem visivel no foco. */
     public static StateListDrawable toggleBg(Context c) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_focused}, box(c, C0, C0, 4));
+        // Ligado + Focado: botao escuro C0 com moldura interna clara C3 bem nitida
+        s.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_focused},
+                doubleBox(c, C0, C0, 0, C0, C3, 3, 3));
+        // Ligado (sem foco): escuro C0
         s.addState(new int[]{android.R.attr.state_selected}, box(c, C0, C0, 2));
+        // Pressionado
         s.addState(new int[]{android.R.attr.state_pressed}, box(c, C2, C0, 4));
-        s.addState(new int[]{android.R.attr.state_focused}, box(c, C3, C0, 4));
+        // Desligado + Focado: botao claro C3 com moldura dupla escura C0 (4dp + espaco 2dp + 2dp)
+        s.addState(new int[]{android.R.attr.state_focused},
+                doubleBox(c, C3, C0, 4, C3, C0, 2, 6));
+        // Desligado (sem foco): claro C3 com borda fina
         s.addState(new int[]{}, box(c, C3, C0, 2));
         return s;
     }
