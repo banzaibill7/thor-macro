@@ -428,9 +428,12 @@ final class AppsTab implements LauncherActivity.Tab {
             h.itemView.setZ(0f);
 
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
+                v.animate().cancel();
                 v.animate().scaleX(hasFocus ? 1.12f : 1.0f)
                         .scaleY(hasFocus ? 1.12f : 1.0f)
-                        .setDuration(130).start();
+                        .setDuration(190)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2.0f))
+                        .start();
                 v.setZ(hasFocus ? 12f : 0f);
             });
             h.itemView.setOnClickListener(v -> {
@@ -514,9 +517,12 @@ final class AppsTab implements LauncherActivity.Tab {
             h.itemView.setZ(0f);
 
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
+                v.animate().cancel();
                 v.animate().scaleX(hasFocus ? 1.07f : 1.0f)
                         .scaleY(hasFocus ? 1.07f : 1.0f)
-                        .setDuration(120).start();
+                        .setDuration(180)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2.0f))
+                        .start();
                 v.setZ(hasFocus ? 10f : 0f);
             });
             h.itemView.setOnClickListener(v -> {

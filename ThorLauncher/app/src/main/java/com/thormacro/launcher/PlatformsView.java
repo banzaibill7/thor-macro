@@ -28,8 +28,10 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.LinearSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
+import android.view.animation.DecelerateInterpolator;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -89,9 +91,16 @@ final class PlatformsView {
         platPane.setClipChildren(false);
         platPane.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), Ui.dp(a, 2));
 
-        cardWidthPx = Ui.dp(a, 152);
+        cardWidthPx = Ui.dp(a, 144);
         carousel = new RecyclerView(a);
-        carouselLm = new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false);
+        carouselLm = new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false) {
+            @Override
+            protected void calculateExtraLayoutSpace(@NonNull RecyclerView.State state, @NonNull int[] extraLayoutSpace) {
+                int extra = cardWidthPx * 2;
+                extraLayoutSpace[0] = extra;
+                extraLayoutSpace[1] = extra;
+            }
+        };
         carousel.setLayoutManager(carouselLm);
         carousel.setAdapter(platAdapter);
         carousel.setClipToPadding(false);
@@ -99,7 +108,7 @@ final class PlatformsView {
         carousel.setOverScrollMode(View.OVER_SCROLL_NEVER);
         carousel.setItemAnimator(null);
         carousel.setHasFixedSize(true);
-        carousel.setItemViewCacheSize(10);
+        carousel.setItemViewCacheSize(12);
         new LinearSnapHelper().attachToRecyclerView(carousel);
 
         carousel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
@@ -330,14 +339,46 @@ final class PlatformsView {
         });
     }
 
+    /** Rola suavemente centralizando exatamente o item alvo no meio da esfera (sem tranco de snap). */
+    private void smoothCenterPlatform(int pos) {
+        if (pos < 0 || pos >= enabledSpecs.size()) return;
+        LinearSmoothScroller scroller = new LinearSmoothScroller(a) {
+            private final DecelerateInterpolator interp = new DecelerateInterpolator(1.8f);
+
+            @Override
+            public int calculateDtToFit(int viewStart, int viewEnd, int boxStart, int boxEnd, int snapPreference) {
+                return (boxStart + (boxEnd - boxStart) / 2) - (viewStart + (viewEnd - viewStart) / 2);
+            }
+
+            @Override
+            protected int calculateTimeForScrolling(int dx) {
+                int ms = Math.round(Math.abs(dx) * 0.42f);
+                return Math.max(150, Math.min(260, ms));
+            }
+
+            @Override
+            protected void onTargetFound(@NonNull View targetView, @NonNull RecyclerView.State state,
+                                         @NonNull Action action) {
+                int dx = calculateDxToMakeVisible(targetView, SNAP_TO_ANY);
+                int time = calculateTimeForDeceleration(Math.abs(dx));
+                if (time > 0) {
+                    action.update(-dx, 0, Math.max(150, Math.min(280, time)), interp);
+                }
+            }
+        };
+        scroller.setTargetPosition(pos);
+        carouselLm.startSmoothScroll(scroller);
+    }
+
     private void updateCarouselVisuals() {
         if (enabledSpecs.isEmpty() || carousel.getWidth() == 0) return;
         float density = a.getResources().getDisplayMetrics().density;
-        float camDist = 6500f * density;
-        float radius = cardWidthPx * 1.32f;
-        float stepRad = 0.62f; // ~35.5 graus por item na esfera
-        float maxRad = 1.44f;  // ~82 graus (itens das pontas recolhem bem atras)
-        float arcDrop = Ui.dp(a, 18);
+        float camDist = 7000f * density;
+        // Esfera maior: mostra centro + vizinhos + mais um icone quase sumindo em cada ponta
+        float radius = cardWidthPx * 1.62f;
+        float stepRad = 0.48f; // ~27.5 graus por item
+        float maxRad = 1.48f;  // ~85 graus
+        float arcDrop = Ui.dp(a, 16);
         int centerX = carousel.getWidth() / 2;
         int bestPos = centeredPos;
         float bestDist = Float.MAX_VALUE;
@@ -346,11 +387,12 @@ final class PlatformsView {
             float childCenter = (child.getLeft() + child.getRight()) * 0.5f;
             float linearX = childCenter - centerX;
             float signed = linearX / Math.max(1f, cardWidthPx);
+            float absSigned = Math.abs(signed);
             float theta = Math.max(-maxRad, Math.min(maxRad, signed * stepRad));
             float cosT = (float) Math.cos(theta);
             float sinT = (float) Math.sin(theta);
 
-            // Projecao real em esfera/cilindro: os itens das pontas recolhem para tras e somem suavemente
+            // Projecao esferica suave para dentro da tela
             float sphereX = radius * sinT;
             child.setCameraDistance(camDist);
             child.setPivotX(child.getWidth() * 0.5f);
@@ -359,20 +401,18 @@ final class PlatformsView {
             child.setTranslationY((1f - cosT) * arcDrop);
             child.setTranslationZ(-(1f - cosT) * radius * 0.55f);
             child.setRotationY((float) Math.toDegrees(theta) * 0.85f);
-            child.setZ(cosT * 24f);
+            child.setZ(cosT * 28f);
 
-            // Destaque no centro: o icone central cresce suavemente ate 1.14x
-            float absSigned = Math.abs(signed);
-            float centerBoost = (float) Math.pow(Math.max(0f, cosT), 4.0) * 0.18f;
-            float scale = Math.max(0.56f, 0.56f + 0.40f * cosT + centerBoost);
+            // Escala continua da esfera (o zoom extra do item central anima suavemente no card interno)
+            float scale = Math.max(0.56f, 0.56f + 0.44f * cosT);
             child.setScaleX(scale);
             child.setScaleY(scale);
 
-            // Fade-out completo nas bordas da esfera (evita empilhamento/glitch ao rolar rapido)
-            float edgeFade = Math.max(0f, Math.min(1f, (2.10f - absSigned) / 1.10f));
-            float alpha = edgeFade * edgeFade * Math.max(0f, cosT);
+            // Fade-out longo e suave ate a 3a posicao em cada extremidade (sem empilhamento)
+            float edgeFade = Math.max(0f, Math.min(1f, (3.20f - absSigned) / 1.55f));
+            float alpha = edgeFade * edgeFade * Math.max(0f, (float) Math.pow(Math.max(0f, cosT), 0.75));
             child.setAlpha(alpha);
-            child.setVisibility(alpha < 0.02f ? View.INVISIBLE : View.VISIBLE);
+            child.setVisibility(alpha < 0.015f ? View.INVISIBLE : View.VISIBLE);
 
             float dist = Math.abs(linearX);
             int pos = carousel.getChildAdapterPosition(child);
@@ -1002,18 +1042,29 @@ final class PlatformsView {
             h.itemView.setVisibility(View.VISIBLE);
             h.badge.setImageBitmap(Platforms.badgeBitmap(a, s));
             View card = ((ViewGroup) h.itemView).getChildAt(0);
+            card.animate().cancel();
+            boolean isFocused = card.hasFocus();
+            card.setScaleX(isFocused ? 1.13f : 1.0f);
+            card.setScaleY(isFocused ? 1.13f : 1.0f);
 
             card.setOnFocusChangeListener((v, hasFocus) -> {
+                v.animate().cancel();
+                v.animate()
+                        .scaleX(hasFocus ? 1.13f : 1.0f)
+                        .scaleY(hasFocus ? 1.13f : 1.0f)
+                        .setDuration(220)
+                        .setInterpolator(new DecelerateInterpolator(2.0f))
+                        .start();
                 if (hasFocus) {
                     int p = h.getBindingAdapterPosition();
-                    if (p != RecyclerView.NO_POSITION) carousel.smoothScrollToPosition(p);
+                    if (p != RecyclerView.NO_POSITION) smoothCenterPlatform(p);
                 }
             });
             card.setOnClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
                 if (p == RecyclerView.NO_POSITION) return;
                 if (p != centeredPos && v.isInTouchMode()) {
-                    carousel.smoothScrollToPosition(p);
+                    smoothCenterPlatform(p);
                 } else {
                     openPlatform(enabledSpecs.get(p));
                 }
@@ -1129,9 +1180,12 @@ final class PlatformsView {
             }
 
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
+                v.animate().cancel();
                 v.animate().scaleX(hasFocus ? 1.08f : 1.0f)
                         .scaleY(hasFocus ? 1.08f : 1.0f)
-                        .setDuration(120).start();
+                        .setDuration(190)
+                        .setInterpolator(new DecelerateInterpolator(2.0f))
+                        .start();
                 v.setZ(hasFocus ? 12f : 0f);
                 if (hasFocus) {
                     int p = h.getBindingAdapterPosition();
