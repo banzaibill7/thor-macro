@@ -38,6 +38,8 @@ public final class RomStore {
         public String genre = "";
         public String dev = "";
         public String coverPath = "";
+        public String screenshotPath = "";
+        public String marqueePath = "";
 
         public String cleanName() {
             String src = (title != null && !title.isEmpty() && path != null && path.startsWith("peanuts://"))
@@ -107,6 +109,46 @@ public final class RomStore {
         return d;
     }
 
+    public static File screenshotsDir(Context c, String platId) {
+        File d = new File(new File(c.getFilesDir(), "screenshots"), platId);
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    public static File marqueesDir(Context c, String platId) {
+        File d = new File(new File(c.getFilesDir(), "marquees"), platId);
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    /** Deleta todas as capas, screenshots e marquees baixadas e limpa as referencias do cache. */
+    public static void deleteAllMedia(Context c) {
+        deleteTree(new File(c.getFilesDir(), "covers"));
+        deleteTree(new File(c.getFilesDir(), "screenshots"));
+        deleteTree(new File(c.getFilesDir(), "marquees"));
+        for (Platforms.Spec s : Platforms.ALL) {
+            List<Game> list = loadCached(c, s.id);
+            if (list.isEmpty()) continue;
+            for (Game g : list) {
+                g.coverPath = "";
+                g.screenshotPath = "";
+                g.marqueePath = "";
+            }
+            saveCached(c, s.id, list);
+        }
+    }
+
+    private static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File k : kids) deleteTree(k);
+            }
+        }
+        f.delete();
+    }
+
     private static File cacheFile(Context c, String platId) {
         File d = new File(c.getFilesDir(), "frontend");
         if (!d.exists()) d.mkdirs();
@@ -134,6 +176,8 @@ public final class RomStore {
                 g.genre = o.optString("genre", "");
                 g.dev = o.optString("dev", "");
                 g.coverPath = o.optString("cover", "");
+                g.screenshotPath = o.optString("ss", "");
+                g.marqueePath = o.optString("marquee", "");
                 if (!g.path.isEmpty()) out.add(g);
             }
         } catch (Throwable ignored) {
@@ -155,6 +199,8 @@ public final class RomStore {
                 o.put("genre", g.genre);
                 o.put("dev", g.dev);
                 o.put("cover", g.coverPath);
+                if (g.screenshotPath != null && !g.screenshotPath.isEmpty()) o.put("ss", g.screenshotPath);
+                if (g.marqueePath != null && !g.marqueePath.isEmpty()) o.put("marquee", g.marqueePath);
                 arr.put(o);
             }
             File f = cacheFile(c, platId);
@@ -321,6 +367,8 @@ public final class RomStore {
                     match.fileName = g.fileName;
                 }
                 if (match.coverPath.isEmpty() && !g.coverPath.isEmpty()) match.coverPath = g.coverPath;
+                if (match.screenshotPath.isEmpty() && !g.screenshotPath.isEmpty()) match.screenshotPath = g.screenshotPath;
+                if (match.marqueePath.isEmpty() && !g.marqueePath.isEmpty()) match.marqueePath = g.marqueePath;
                 if (match.desc.isEmpty() && !g.desc.isEmpty()) match.desc = g.desc;
                 if (match.year.isEmpty() && !g.year.isEmpty()) match.year = g.year;
                 if (match.genre.isEmpty() && !g.genre.isEmpty()) match.genre = g.genre;

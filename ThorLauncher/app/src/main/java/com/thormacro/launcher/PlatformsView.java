@@ -60,7 +60,9 @@ final class PlatformsView {
     private int centeredPos = 0;
 
     // ---------- Nivel 2: Jogos da Plataforma ----------
-    private final LinearLayout gamesPane;
+    private final FrameLayout gamesPane;
+    private final ImageView bgScreenshot;
+    private final View bgScrim;
     private final TextView gamesTitle, gamesEmuInfo, scrapeBanner;
     private final RecyclerView gamesList;
     private final GameAdapter gameAdapter = new GameAdapter();
@@ -71,6 +73,7 @@ final class PlatformsView {
     private final TextView coverEmpty, metaView, descView;
     private final List<RomStore.Game> games = new ArrayList<>();
     private final LruCache<String, Bitmap> coverCache = new LruCache<>(24);
+    private final LruCache<String, Bitmap> ssCache = new LruCache<>(12);
     private Platforms.Spec openSpec;
     private int selectedGameIdx = -1;
     private final AtomicBoolean scraping = new AtomicBoolean(false);
@@ -170,10 +173,26 @@ final class PlatformsView {
         root.addView(platPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         // ==================== NIVEL 2: JOGOS DA PLATAFORMA ====================
-        gamesPane = Ui.vbox(a);
+        gamesPane = new FrameLayout(a);
         gamesPane.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
-        gamesPane.setPadding(Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 6));
         gamesPane.setVisibility(View.GONE);
+
+        // Camada 0: Screenshot no fundo com opacidade baixa
+        bgScreenshot = new ImageView(a);
+        bgScreenshot.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        bgScreenshot.setAlpha(0.28f);
+        bgScreenshot.setVisibility(View.GONE);
+        gamesPane.addView(bgScreenshot, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+
+        // Camada 1: Leve camada escura por cima do screenshot (atras da lista e da box)
+        bgScrim = new View(a);
+        bgScrim.setBackgroundColor(0x550F380F);
+        bgScrim.setVisibility(View.GONE);
+        gamesPane.addView(bgScrim, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+
+        // Camada 2: Conteudo principal (cabecalho, lista + box 2D, legenda)
+        LinearLayout gamesContent = Ui.vbox(a);
+        gamesContent.setPadding(Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 6), Ui.dp(a, 6));
 
         // Cabecalho (apenas toque / informativo)
         LinearLayout gHead = Ui.hbox(a);
@@ -194,16 +213,16 @@ final class PlatformsView {
         gHead.addView(backTouch, Ui.lp(Ui.WRAP, Ui.WRAP));
         gHead.addView(gamesTitle, Ui.lpw(1));
         gHead.addView(gamesEmuInfo, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 6, 0, 0, 0));
-        gamesPane.addView(gHead, Ui.lp(Ui.MATCH, Ui.WRAP));
+        gamesContent.addView(gHead, Ui.lp(Ui.MATCH, Ui.WRAP));
 
         scrapeBanner = Ui.text(a, "", 7, Ui.C3);
         scrapeBanner.setBackground(Ui.box(a, Ui.C1, Ui.C0, 0));
         scrapeBanner.setPadding(Ui.dp(a, 8), Ui.dp(a, 5), Ui.dp(a, 8), Ui.dp(a, 5));
         scrapeBanner.setVisibility(View.GONE);
         scrapeBanner.setOnClickListener(v -> cancelScrape.set(true));
-        gamesPane.addView(scrapeBanner, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 4, 0, 0));
+        gamesContent.addView(scrapeBanner, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 4, 0, 0));
 
-        // Corpo dividido: Lista (esquerda) + Capa/Sinopse (direita)
+        // Corpo dividido: Lista (esquerda) + Box 2D/Sinopse (direita)
         LinearLayout split = Ui.hbox(a);
         split.setGravity(Gravity.TOP);
 
@@ -232,20 +251,20 @@ final class PlatformsView {
 
         LinearLayout detail = Ui.vbox(a);
         detail.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        detail.setBackground(Ui.box(a, Ui.C2, Ui.C0, 2));
+        detail.setBackground(Ui.box(a, 0xCC8BAC0F, Ui.C0, 2));
         int dp6 = Ui.dp(a, 6);
         detail.setPadding(dp6, dp6, dp6, dp6);
 
         FrameLayout coverFrame = new FrameLayout(a);
-        coverFrame.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
+        coverFrame.setBackground(Ui.box(a, 0xCC9BBC0F, Ui.C0, 2));
         coverFrame.setPadding(Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4));
         coverView = new ImageView(a);
         coverView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         coverFrame.addView(coverView, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-        coverEmpty = Ui.text(a, "SEM CAPA\n\nSel.: Scraper", 7, Ui.C1);
+        coverEmpty = Ui.text(a, "SEM CAPA\n\nAjustes > Scraper", 7, Ui.C1);
         coverEmpty.setGravity(Gravity.CENTER);
         coverFrame.addView(coverEmpty, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-        detail.addView(coverFrame, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1.3f));
+        detail.addView(coverFrame, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1.35f));
 
         metaView = Ui.text(a, "", 7, Ui.C0);
         metaView.setMaxLines(2);
@@ -256,7 +275,7 @@ final class PlatformsView {
         descScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         descView = Ui.text(a, "", 7, Ui.C1);
         descScroll.addView(descView);
-        detail.addView(descScroll, new LinearLayout.LayoutParams(Ui.MATCH, 0, 0.9f));
+        detail.addView(descScroll, new LinearLayout.LayoutParams(Ui.MATCH, 0, 0.85f));
 
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, Ui.MATCH, 0.95f);
         dlp.leftMargin = Ui.dp(a, 6);
@@ -264,7 +283,7 @@ final class PlatformsView {
 
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
         slp.topMargin = Ui.dp(a, 6);
-        gamesPane.addView(split, slp);
+        gamesContent.addView(split, slp);
 
         // Rodape de legenda (nao selecionavel pelo D-pad)
         LinearLayout gFoot = Ui.hbox(a);
@@ -275,8 +294,9 @@ final class PlatformsView {
         gLegend.setClickable(true);
         gLegend.setOnClickListener(v -> showOpenPlatformMenu());
         gFoot.addView(gLegend, Ui.lp(Ui.MATCH, Ui.WRAP));
-        gamesPane.addView(gFoot, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 6, 2, 0));
+        gamesContent.addView(gFoot, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 6, 2, 0));
 
+        gamesPane.addView(gamesContent, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         root.addView(gamesPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         reloadPlatforms();
@@ -395,6 +415,8 @@ final class PlatformsView {
     private void openPlatform(Platforms.Spec spec) {
         int idx = enabledSpecs.indexOf(spec);
         if (idx >= 0) centeredPos = idx;
+        coverCache.evictAll();
+        ssCache.evictAll();
         openSpec = spec;
         platPane.setVisibility(View.GONE);
         gamesPane.setVisibility(View.VISIBLE);
@@ -473,6 +495,9 @@ final class PlatformsView {
         if (g == null) {
             coverView.setImageBitmap(null);
             coverEmpty.setVisibility(View.VISIBLE);
+            bgScreenshot.setImageBitmap(null);
+            bgScreenshot.setVisibility(View.GONE);
+            bgScrim.setVisibility(View.GONE);
             metaView.setText("");
             return;
         }
@@ -489,6 +514,7 @@ final class PlatformsView {
         metaView.setText(meta.toString());
         descView.setText(!g.desc.isEmpty() ? g.desc : g.fileName);
 
+        // Box 2D ao lado da lista
         if (g.coverPath != null && !g.coverPath.isEmpty()) {
             Bitmap cached = coverCache.get(g.coverPath);
             if (cached != null && !cached.isRecycled()) {
@@ -518,6 +544,45 @@ final class PlatformsView {
         } else {
             coverView.setImageBitmap(null);
             coverEmpty.setVisibility(View.VISIBLE);
+        }
+
+        // Screenshot no fundo com opacidade baixa + leve camada escura
+        if (g.screenshotPath != null && !g.screenshotPath.isEmpty()) {
+            Bitmap cachedSs = ssCache.get(g.screenshotPath);
+            if (cachedSs != null && !cachedSs.isRecycled()) {
+                bgScreenshot.setImageBitmap(cachedSs);
+                bgScreenshot.setVisibility(View.VISIBLE);
+                bgScrim.setVisibility(View.VISIBLE);
+            } else {
+                final String ssPath = g.screenshotPath;
+                Sh.bg(() -> {
+                    Bitmap b = null;
+                    try {
+                        if (new File(ssPath).isFile()) b = BitmapFactory.decodeFile(ssPath);
+                    } catch (Throwable ignored) {
+                    }
+                    final Bitmap bmp = b;
+                    if (bmp != null) ssCache.put(ssPath, bmp);
+                    Sh.main(() -> {
+                        if (selectedGameIdx >= 0 && selectedGameIdx < games.size()
+                                && ssPath.equals(games.get(selectedGameIdx).screenshotPath)) {
+                            if (bmp != null) {
+                                bgScreenshot.setImageBitmap(bmp);
+                                bgScreenshot.setVisibility(View.VISIBLE);
+                                bgScrim.setVisibility(View.VISIBLE);
+                            } else {
+                                bgScreenshot.setImageBitmap(null);
+                                bgScreenshot.setVisibility(View.GONE);
+                                bgScrim.setVisibility(View.GONE);
+                            }
+                        }
+                    });
+                });
+            }
+        } else {
+            bgScreenshot.setImageBitmap(null);
+            bgScreenshot.setVisibility(View.GONE);
+            bgScrim.setVisibility(View.GONE);
         }
     }
 
@@ -825,6 +890,11 @@ final class PlatformsView {
     }
 
     private void startScrapingAll(Platforms.Spec spec) {
+        if (!Prefs.getBool(a, Scraper.PREF_SS_VERIFIED, false)) {
+            Ui.toast(a, "Conecte e verifique sua conta ScreenScraper em Ajustes > Scraper");
+            a.openScraperSection();
+            return;
+        }
         if (games.isEmpty()) {
             Ui.toast(a, "Escaneie as ROMs primeiro");
             return;
@@ -844,11 +914,10 @@ final class PlatformsView {
                 final int idx = i + 1;
                 final int total = snap.size();
                 Sh.main(() -> scrapeBanner.setText("SCRAPER " + idx + "/" + total + ": " + g.cleanName()));
-                // Pula se ja tem capa e sinopse (ou se sem conta SS, pula se ja tem capa)
-                boolean hasCover = g.coverPath != null && !g.coverPath.isEmpty() && new File(g.coverPath).isFile();
-                boolean hasSs = !Prefs.getString(a, Scraper.PREF_SS_USER, "").isEmpty()
-                        && !Prefs.getString(a, Scraper.PREF_SS_DEVID, "").isEmpty();
-                if (hasCover && (!hasSs || !g.desc.isEmpty())) {
+                boolean hasBox = g.coverPath != null && !g.coverPath.isEmpty() && new File(g.coverPath).isFile();
+                boolean hasSs = g.screenshotPath != null && !g.screenshotPath.isEmpty() && new File(g.screenshotPath).isFile();
+                boolean hasMarq = g.marqueePath != null && !g.marqueePath.isEmpty() && new File(g.marqueePath).isFile();
+                if (hasBox && hasSs && hasMarq) {
                     done++;
                     continue;
                 }
@@ -857,6 +926,7 @@ final class PlatformsView {
                 if (o.ok) {
                     okCount++;
                     if (g.coverPath != null && !g.coverPath.isEmpty()) coverCache.remove(g.coverPath);
+                    if (g.screenshotPath != null && !g.screenshotPath.isEmpty()) ssCache.remove(g.screenshotPath);
                     RomStore.saveCached(a, spec.id, snap);
                     Sh.main(() -> {
                         if (openSpec == spec) {
@@ -938,66 +1008,7 @@ final class PlatformsView {
     }
 
     private void showScreenScraperConfig() {
-        LinearLayout panel = Ui.vbox(a);
-        panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 4));
-        int pad = Ui.dp(a, 12);
-        panel.setPadding(pad, pad, pad, pad);
-
-        panel.addView(Ui.text(a, "SCREENSCRAPER", 10, Ui.C0),
-                Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 6));
-        panel.addView(Ui.text(a,
-                "Se nao preencher, o launcher baixa capas gratis pelo Libretro Thumbnails automaticamente.",
-                7, Ui.C1), Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 8));
-
-        EditText userEd = field("Usuario (ssid)", Prefs.getString(a, Scraper.PREF_SS_USER, ""), false);
-        EditText passEd = field("Senha (sspassword)", Prefs.getString(a, Scraper.PREF_SS_PASS, ""), true);
-        EditText devIdEd = field("Dev ID (screenscraper.fr)", Prefs.getString(a, Scraper.PREF_SS_DEVID, ""), false);
-        EditText devPassEd = field("Dev Password", Prefs.getString(a, Scraper.PREF_SS_DEVPASS, ""), true);
-
-        panel.addView(userEd, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 3, 0, 3));
-        panel.addView(passEd, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 3, 0, 3));
-        panel.addView(devIdEd, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 3, 0, 3));
-        panel.addView(devPassEd, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 3, 0, 6));
-
-        final Dialog d = new Dialog(a);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setContentView(panel);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int screenW = a.getResources().getDisplayMetrics().widthPixels;
-            w.setLayout(Math.min(Ui.dp(a, 420), (int) (screenW * 0.92f)), Ui.WRAP);
-        }
-
-        LinearLayout row = Ui.hbox(a);
-        TextView cancel = Ui.button(a, "CANCELAR", v -> d.dismiss());
-        TextView save = Ui.button(a, "SALVAR", v -> {
-            Prefs.putString(a, Scraper.PREF_SS_USER, userEd.getText().toString().trim());
-            Prefs.putString(a, Scraper.PREF_SS_PASS, passEd.getText().toString().trim());
-            Prefs.putString(a, Scraper.PREF_SS_DEVID, devIdEd.getText().toString().trim());
-            Prefs.putString(a, Scraper.PREF_SS_DEVPASS, devPassEd.getText().toString().trim());
-            d.dismiss();
-            Ui.toast(a, "Configuracao salva");
-        });
-        row.addView(cancel, Ui.margins(Ui.lpw(1), a, 0, 0, 4, 0));
-        row.addView(save, Ui.margins(Ui.lpw(1), a, 4, 0, 0, 0));
-        panel.addView(row, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 6, 0, 0));
-        d.show();
-    }
-
-    private EditText field(String hint, String val, boolean password) {
-        EditText e = new EditText(a);
-        e.setHint(hint);
-        e.setText(val);
-        e.setSingleLine(true);
-        e.setTextColor(Ui.C0);
-        e.setHintTextColor(Ui.C1);
-        e.setTextSize(11);
-        e.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
-        int p = Ui.dp(a, 8);
-        e.setPadding(p, p, p, p);
-        if (password) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        return e;
+        a.openScraperSection();
     }
 
     // ==================== ADAPTERS ====================

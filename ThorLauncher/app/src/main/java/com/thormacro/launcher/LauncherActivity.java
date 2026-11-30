@@ -374,6 +374,12 @@ public class LauncherActivity extends Activity {
         }
     }
 
+    public void openScraperSection() {
+        if (notifOpen) setNotifOpen(false);
+        selectTab(TAB_QUICK);
+        if (quickTab != null) quickTab.scrollToScraper();
+    }
+
     public void openSystemSection() {
         if (notifOpen) setNotifOpen(false);
         selectTab(TAB_QUICK);

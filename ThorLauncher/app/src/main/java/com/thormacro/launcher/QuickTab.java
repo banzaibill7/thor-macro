@@ -35,6 +35,7 @@ final class QuickTab implements LauncherActivity.Tab {
     private final TextView brightLabel, volLabel;
     private final SeekBar bright, volume;
     private final AudioManager audio;
+    private final ScraperSection scraperSection;
     private final SystemTab systemSection;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String cachedSsid;
@@ -132,8 +133,13 @@ final class QuickTab implements LauncherActivity.Tab {
             row.addView(b, Ui.margins(Ui.lpw(1), a, 3));
         }
 
-        // Secoes de Sistema incorporadas no final de AJUSTES
+        // Secao Scraper (ScreenScraper.fr) + Sistema incorporadas no final de AJUSTES
+        scraperSection = new ScraperSection(a, col);
         systemSection = new SystemTab(a, col);
+    }
+
+    void scrollToScraper() {
+        root.post(() -> root.smoothScrollTo(0, scraperSection.anchor().getTop()));
     }
 
     void scrollToSystem() {
@@ -321,6 +327,7 @@ final class QuickTab implements LauncherActivity.Tab {
         int v = readBottomVolume(hp);
         volume.setProgress(v);
         updateVolLabel(v, hp);
+        scraperSection.refresh();
         systemSection.refresh();
         updating = false;
     }
