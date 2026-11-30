@@ -1,5 +1,7 @@
 package com.thormacro.launcher;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -58,7 +60,15 @@ final class ScraperSection {
         keyEd.setPadding(p, p, p, p);
         col.addView(keyEd, full(2));
 
-        col.addView(Ui.button(a, "TESTAR CHAVE", v -> testKey()), full(4));
+        LinearLayout keyBtns = Ui.hbox(a);
+        TextView openSite = Ui.button(a, "PEGAR API KEY", v -> a.openNewTask(
+                new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.steamgriddb.com/profile/preferences/api"))));
+        openSite.setTextSize(8);
+        TextView testBtn = Ui.button(a, "TESTAR CHAVE", v -> testKey());
+        testBtn.setTextSize(8);
+        keyBtns.addView(openSite, Ui.margins(Ui.lpw(1), a, 3));
+        keyBtns.addView(testBtn, Ui.margins(Ui.lpw(1), a, 3));
+        col.addView(keyBtns, Ui.lp(Ui.MATCH, Ui.WRAP));
 
         // Sub-secao habilitada somente apos chave VERIFICADA
         systemsBox = Ui.vbox(a);
