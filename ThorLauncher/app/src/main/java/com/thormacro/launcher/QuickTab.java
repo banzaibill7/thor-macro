@@ -148,6 +148,8 @@ final class QuickTab implements LauncherActivity.Tab {
 
     private TextView toggle(LinearLayout row, View.OnClickListener l, String settingsAction) {
         TextView b = Ui.button(a, "", l);
+        b.setBackground(Ui.toggleBg(a));
+        b.setTextColor(Ui.toggleText());
         b.setTextSize(8);
         b.setMaxLines(2);
         b.setEllipsize(TextUtils.TruncateAt.END);
@@ -338,7 +340,8 @@ final class QuickTab implements LauncherActivity.Tab {
     }
 
     private void refreshLater() {
-        handler.postDelayed(this::refresh, 1200);
+        handler.postDelayed(this::refresh, 700);
+        handler.postDelayed(this::refresh, 2000);
     }
 
     private void toggleWifi() {

@@ -223,11 +223,11 @@ final class PlatformsView {
         scrapeBanner.setOnClickListener(v -> cancelScrape.set(true));
         gamesContent.addView(scrapeBanner, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 4, 0, 0));
 
-        // Grade de cartuchos em tela cheia (2x maiores, retangulares 5:6, sobre o screenshot de fundo)
+        // Grade de cartuchos (pelo menos 3 colunas, retangulares 5:6, sobre o screenshot de fundo)
         FrameLayout gridWrap = new FrameLayout(a);
         int widthDp = Math.round(a.getResources().getDisplayMetrics().widthPixels
                 / a.getResources().getDisplayMetrics().density);
-        gridCols = Math.max(2, Math.min(4, widthDp / 210));
+        gridCols = Math.max(3, Math.min(5, widthDp / 160));
         gamesList = new RecyclerView(a);
         gamesList.setLayoutManager(new GridLayoutManager(a, gridCols));
         gamesList.setAdapter(gameAdapter);
@@ -1073,7 +1073,7 @@ final class PlatformsView {
 
             ImageView iv = new ImageView(a);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            cell.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 176), Ui.dp(a, 212)));
+            cell.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 136), Ui.dp(a, 164)));
 
             TextView tv = Ui.text(a, "", 8, Ui.C0);
             tv.setTextColor(Ui.buttonText());

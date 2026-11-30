@@ -101,6 +101,25 @@ public final class Ui {
                 new int[]{C3, C3, C3, C0});
     }
 
+    /** Fundo para botoes toggle (Wi-Fi, BT, etc.): claro quando desligado (mesmo focado), escuro so quando ligado. */
+    public static StateListDrawable toggleBg(Context c) {
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_focused}, box(c, C0, C0, 4));
+        s.addState(new int[]{android.R.attr.state_selected}, box(c, C0, C0, 2));
+        s.addState(new int[]{android.R.attr.state_pressed}, box(c, C2, C0, 4));
+        s.addState(new int[]{android.R.attr.state_focused}, box(c, C3, C0, 4));
+        s.addState(new int[]{}, box(c, C3, C0, 2));
+        return s;
+    }
+
+    public static ColorStateList toggleText() {
+        return new ColorStateList(
+                new int[][]{
+                        {android.R.attr.state_selected},
+                        {}},
+                new int[]{C3, C0});
+    }
+
     public static TextView text(Context c, CharSequence s, float sp, int color) {
         TextView t = new TextView(c);
         t.setText(s);

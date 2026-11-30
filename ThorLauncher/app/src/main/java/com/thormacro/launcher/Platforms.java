@@ -465,20 +465,20 @@ public final class Platforms {
         Paint p = new Paint();
         p.setAntiAlias(false);
 
-        // Contorno escuro externo: cantos retos + "entrada" (recorte) SOMENTE no canto superior direito
+        // Contorno escuro externo: cantos retos + recorte discreto (12x12) SOMENTE no canto superior direito
         p.setColor(Ui.C0);
-        cv.drawRect(8, 8, 132, 184, p);
-        cv.drawRect(8, 28, 152, 184, p);
+        cv.drawRect(8, 8, 140, 184, p);
+        cv.drawRect(8, 20, 152, 184, p);
 
         // Corpo plastico do cartucho (inset 4px)
         p.setColor(Ui.C1);
-        cv.drawRect(12, 12, 128, 180, p);
-        cv.drawRect(12, 32, 148, 180, p);
+        cv.drawRect(12, 12, 136, 180, p);
+        cv.drawRect(12, 24, 148, 180, p);
 
         // Ranhuras horizontais superiores (acompanhando o recorte superior direito)
         p.setColor(Ui.C0);
-        cv.drawRect(16, 18, 124, 22, p);
-        cv.drawRect(16, 26, 124, 30, p);
+        cv.drawRect(16, 18, 132, 22, p);
+        cv.drawRect(16, 26, 144, 30, p);
         cv.drawRect(16, 34, 144, 38, p);
         cv.drawRect(16, 42, 144, 46, p);
 
