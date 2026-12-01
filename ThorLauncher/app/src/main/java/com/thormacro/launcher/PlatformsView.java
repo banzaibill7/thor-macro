@@ -61,6 +61,7 @@ final class PlatformsView {
     private final Map<String, Integer> gameCounts = new HashMap<>();
     private int cardWidthPx;
     private int centeredPos = 0;
+    private boolean touchScrolled;
 
     // ---------- Nivel 2: Jogos da Plataforma ----------
     private final FrameLayout gamesPane;
@@ -95,7 +96,14 @@ final class PlatformsView {
         platPane.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), Ui.dp(a, 2));
 
         cardWidthPx = Ui.dp(a, 144);
-        carousel = new RecyclerView(a);
+        carousel = new RecyclerView(a) {
+            @Override
+            protected boolean onRequestFocusInDescendants(int direction, android.graphics.Rect previouslyFocusedRect) {
+                RecyclerView.ViewHolder vh = findViewHolderForAdapterPosition(centeredPos);
+                if (vh != null && vh.itemView.requestFocus()) return true;
+                return super.onRequestFocusInDescendants(direction, previouslyFocusedRect);
+            }
+        };
         carouselLm = new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false) {
             @Override
             protected void calculateExtraLayoutSpace(@NonNull RecyclerView.State state, @NonNull int[] extraLayoutSpace) {
@@ -132,7 +140,11 @@ final class PlatformsView {
 
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
-                if (newState == RecyclerView.SCROLL_STATE_IDLE) updateCarouselVisuals();
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    touchScrolled = true;
+                } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    updateCarouselVisuals();
+                }
             }
         });
 
@@ -445,6 +457,13 @@ final class PlatformsView {
         cartCache.evictAll();
         ssCache.evictAll();
         openSpec = spec;
+        // Limpa imediatamente o mosaico anterior e inicia invisivel para evitar qualquer piscada
+        games.clear();
+        coverRatios.clear();
+        gameAdapter.notifyDataSetChanged();
+        gamesList.animate().cancel();
+        gamesList.setAlpha(0f);
+        emptyGamesTxt.setVisibility(View.GONE);
         platPane.setVisibility(View.GONE);
         gamesPane.setVisibility(View.VISIBLE);
         selectedGameIdx = -1;
@@ -533,7 +552,10 @@ final class PlatformsView {
                     gamesList.setVisibility(View.VISIBLE);
                     selectedGameIdx = 0;
                     showGameDetail(games.get(0));
-                    focusContent();
+                    gamesList.post(() -> {
+                        focusContent();
+                        gamesList.animate().alpha(1f).setDuration(140).start();
+                    });
                 }
             });
         });
@@ -1181,6 +1203,17 @@ final class PlatformsView {
             card.setScaleY(isFocused ? 1.13f : 1.0f);
 
             card.setOnFocusChangeListener((v, hasFocus) -> {
+                if (hasFocus && touchScrolled) {
+                    touchScrolled = false;
+                    int p = h.getBindingAdapterPosition();
+                    if (p != RecyclerView.NO_POSITION && p != centeredPos) {
+                        RecyclerView.ViewHolder cvh = carousel.findViewHolderForAdapterPosition(centeredPos);
+                        if (cvh != null && cvh.itemView != h.itemView) {
+                            cvh.itemView.requestFocus();
+                            return;
+                        }
+                    }
+                }
                 v.animate().cancel();
                 v.animate()
                         .scaleX(hasFocus ? 1.13f : 1.0f)
@@ -1190,7 +1223,7 @@ final class PlatformsView {
                         .start();
                 if (hasFocus) {
                     int p = h.getBindingAdapterPosition();
-                    if (p != RecyclerView.NO_POSITION) smoothCenterPlatform(p);
+                    if (p != RecyclerView.NO_POSITION && p != centeredPos) smoothCenterPlatform(p);
                 }
             });
             card.setOnClickListener(v -> {

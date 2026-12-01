@@ -490,12 +490,27 @@ public final class Platforms {
                 new float[]{0f, 0.58f, 1f}, android.graphics.Shader.TileMode.CLAMP));
         cv.drawCircle(cx, cy, r, p);
 
-        // Desenha o logo caracteristico do console respeitando suas cores autenticas
+        // Desenha o logo oficial redesenhado (assets/logos/<id>.png) ou fallback vetorial
         android.graphics.Path clip = new android.graphics.Path();
         clip.addCircle(cx, cy, r - 2f, android.graphics.Path.Direction.CW);
         int save = cv.save();
         cv.clipPath(clip);
-        drawConsoleLogo(cv, spec, cx, cy, r);
+
+        Bitmap logo = loadAssetLogo(c, spec.id);
+        if (logo != null) {
+            float maxW = w * 0.80f;
+            float maxH = h * 0.58f;
+            float scale = Math.min(maxW / Math.max(1f, logo.getWidth()), maxH / Math.max(1f, logo.getHeight()));
+            float dw = logo.getWidth() * scale;
+            float dh = logo.getHeight() * scale;
+            android.graphics.RectF dst = new android.graphics.RectF(
+                    cx - dw * 0.5f, cy - dh * 0.5f, cx + dw * 0.5f, cy + dh * 0.5f);
+            Paint imgP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            cv.drawBitmap(logo, null, dst, imgP);
+            logo.recycle();
+        } else {
+            drawConsoleLogo(cv, spec, cx, cy, r);
+        }
 
         // Reflexo de vidro especular Frutiger Aero por cima do orbe
         Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -518,6 +533,15 @@ public final class Platforms {
 
         BADGE_CACHE.put(spec.id, bmp);
         return bmp;
+    }
+
+    private static Bitmap loadAssetLogo(Context c, String id) {
+        if (c == null || id == null || id.isEmpty()) return null;
+        try (java.io.InputStream in = c.getAssets().open("logos/" + id + ".png")) {
+            return android.graphics.BitmapFactory.decodeStream(in);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static int blendColor(int base, int tint, float ratio) {
