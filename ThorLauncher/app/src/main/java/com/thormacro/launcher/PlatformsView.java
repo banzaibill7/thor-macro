@@ -155,68 +155,28 @@ final class PlatformsView {
         platPane.addView(body, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
         root.addView(platPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // ==================== NIVEL 2: JOGOS DA PLATAFORMA (NSO x PS5) ====================
+        // ==================== NIVEL 2: JOGOS DA PLATAFORMA (MOSAICO NSO + CABECALHO FLUTUANTE) ====================
         gamesPane = new FrameLayout(a);
         gamesPane.setBackground(null);
+        gamesPane.setClipChildren(false);
         gamesPane.setVisibility(View.GONE);
 
-        // Camada 0: Screenshot no fundo difuso (estilo PS5)
+        // Mantidos invisiveis para preservar o fundo animado de ondas PS3/PSP
         bgScreenshot = new ImageView(a);
-        bgScreenshot.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        bgScreenshot.setAlpha(0.45f);
         bgScreenshot.setVisibility(View.GONE);
-        gamesPane.addView(bgScreenshot, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-
-        // Camada 1: Gradiente atmosferico escuro por cima do screenshot
         bgScrim = new View(a);
-        bgScrim.setBackground(new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x77060B18, 0xBB081024, 0xE6050914}));
         bgScrim.setVisibility(View.GONE);
-        gamesPane.addView(bgScrim, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // Camada 2: Conteudo principal (cabecalho translucido, grid NSO de capas, legenda)
-        LinearLayout gamesContent = Ui.vbox(a);
-        gamesContent.setPadding(Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4));
-        gamesContent.setClipChildren(false);
-
-        // Cabecalho translucido (apenas toque / informativo)
-        LinearLayout gHead = Ui.hbox(a);
-        gHead.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        gHead.setBackground(Ui.box(a, Ui.C0, Ui.C0, 0));
-        gHead.setPadding(Ui.dp(a, 10), Ui.dp(a, 6), Ui.dp(a, 10), Ui.dp(a, 6));
-
-        TextView backTouch = Ui.text(a, "< ", 10, Ui.C0);
-        backTouch.setOnClickListener(v -> closePlatform());
-        backTouch.setFocusable(false);
-        gamesTitle = Ui.text(a, "", 9.5f, Ui.C0);
-        gamesTitle.setTypeface(Ui.fontBold);
-        gamesTitle.setSingleLine(true);
-        gamesTitle.setEllipsize(TextUtils.TruncateAt.END);
-        gamesEmuInfo = Ui.text(a, "", 7.5f, 0xFF8CD8FF);
-        gamesEmuInfo.setSingleLine(true);
-        gamesEmuInfo.setEllipsize(TextUtils.TruncateAt.END);
-
-        gHead.addView(backTouch, Ui.lp(Ui.WRAP, Ui.WRAP));
-        gHead.addView(gamesTitle, Ui.lpw(1));
-        gHead.addView(gamesEmuInfo, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 8, 0, 0, 0));
-        gamesContent.addView(gHead, Ui.lp(Ui.MATCH, Ui.WRAP));
-
-        scrapeBanner = Ui.text(a, "", 7.5f, Ui.C0);
-        scrapeBanner.setBackground(Ui.box(a, Ui.C2, Ui.C0, 1));
-        scrapeBanner.setPadding(Ui.dp(a, 8), Ui.dp(a, 5), Ui.dp(a, 8), Ui.dp(a, 5));
-        scrapeBanner.setVisibility(View.GONE);
-        scrapeBanner.setOnClickListener(v -> cancelScrape.set(true));
-        gamesContent.addView(scrapeBanner, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 4, 0, 0));
-
-        // Mosaico compacto estilo Nintendo Switch Online (capas grudadas, alturas variadas, zoom + Outer Glow no foco)
+        // Camada 0: Mosaico compacto ocupando toda a tela (passando por baixo do cabecalho semi-transparente)
         FrameLayout gridWrap = new FrameLayout(a);
         gridWrap.setClipChildren(false);
         int widthPx = a.getResources().getDisplayMetrics().widthPixels;
         int widthDp = Math.round(widthPx / a.getResources().getDisplayMetrics().density);
         gridCols = Math.max(4, Math.min(6, widthDp / 112));
-        int gp = Ui.dp(a, 8);
-        colWidthPx = Math.max(Ui.dp(a, 80), (widthPx - gp * 2 - Ui.dp(a, 24)) / gridCols);
+        int gp = Ui.dp(a, 6);
+        int topPad = Ui.dp(a, 42);
+        int botPad = Ui.dp(a, 24);
+        colWidthPx = Math.max(Ui.dp(a, 80), (widthPx - gp * 2 - Ui.dp(a, 20)) / gridCols);
 
         gamesList = new RecyclerView(a);
         StaggeredGridLayoutManager sglm = new StaggeredGridLayoutManager(gridCols, StaggeredGridLayoutManager.VERTICAL);
@@ -226,7 +186,7 @@ final class PlatformsView {
         gamesList.setOverScrollMode(View.OVER_SCROLL_NEVER);
         gamesList.setItemAnimator(null);
         gamesList.setItemViewCacheSize(24);
-        gamesList.setPadding(gp, gp, gp, gp);
+        gamesList.setPadding(gp, topPad, gp, botPad);
         gamesList.setClipToPadding(false);
         gamesList.setClipChildren(false);
         gamesList.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
@@ -258,22 +218,61 @@ final class PlatformsView {
         gridWrap.addView(letterBadge, blp);
         hideBadge = () -> letterBadge.setVisibility(View.GONE);
 
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
-        slp.topMargin = Ui.dp(a, 6);
-        gamesContent.addView(gridWrap, slp);
+        gamesPane.addView(gridWrap, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // Rodape de legenda (nao selecionavel pelo D-pad)
+        // Camada 1: Cabecalho semi-transparente flutuando POR CIMA do mosaico de jogos
+        LinearLayout topOverlay = Ui.vbox(a);
+        topOverlay.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), 0);
+        topOverlay.setElevation(Ui.dp(a, 16));
+
+        LinearLayout gHead = Ui.hbox(a);
+        gHead.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        android.graphics.drawable.GradientDrawable headBg = new android.graphics.drawable.GradientDrawable();
+        headBg.setColor(0xA6071124);
+        headBg.setCornerRadius(Ui.dp(a, 12));
+        headBg.setStroke(Ui.dp(a, 1), 0x38FFFFFF);
+        gHead.setBackground(headBg);
+        gHead.setPadding(Ui.dp(a, 10), Ui.dp(a, 7), Ui.dp(a, 10), Ui.dp(a, 7));
+
+        TextView backTouch = Ui.text(a, "< ", 10, Ui.C0);
+        backTouch.setOnClickListener(v -> closePlatform());
+        backTouch.setFocusable(false);
+        gamesTitle = Ui.text(a, "", 9.5f, Ui.C0);
+        gamesTitle.setTypeface(Ui.fontBold);
+        gamesTitle.setSingleLine(true);
+        gamesTitle.setEllipsize(TextUtils.TruncateAt.END);
+        gamesEmuInfo = Ui.text(a, "", 7.5f, 0xFF8CD8FF);
+        gamesEmuInfo.setSingleLine(true);
+        gamesEmuInfo.setEllipsize(TextUtils.TruncateAt.END);
+
+        gHead.addView(backTouch, Ui.lp(Ui.WRAP, Ui.WRAP));
+        gHead.addView(gamesTitle, Ui.lpw(1));
+        gHead.addView(gamesEmuInfo, Ui.margins(Ui.lp(Ui.WRAP, Ui.WRAP), a, 8, 0, 0, 0));
+        topOverlay.addView(gHead, Ui.lp(Ui.MATCH, Ui.WRAP));
+
+        scrapeBanner = Ui.text(a, "", 7.5f, Ui.C0);
+        scrapeBanner.setBackground(Ui.box(a, Ui.C2, Ui.C0, 1));
+        scrapeBanner.setPadding(Ui.dp(a, 8), Ui.dp(a, 5), Ui.dp(a, 8), Ui.dp(a, 5));
+        scrapeBanner.setVisibility(View.GONE);
+        scrapeBanner.setOnClickListener(v -> cancelScrape.set(true));
+        topOverlay.addView(scrapeBanner, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 4, 0, 0));
+
+        gamesPane.addView(topOverlay, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.TOP));
+
+        // Camada 2: Rodape flutuante discreto (nao selecionavel pelo D-pad)
         LinearLayout gFoot = Ui.hbox(a);
         gFoot.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        gFoot.setBackgroundColor(0x88060C1A);
+        gFoot.setPadding(Ui.dp(a, 8), Ui.dp(a, 3), Ui.dp(a, 8), Ui.dp(a, 3));
+        gFoot.setElevation(Ui.dp(a, 16));
         TextView gLegend = Ui.text(a, "B: Jogar  A: Voltar  LT/RT: Letra  Y: Opcoes  Sel.: Config", 7, Ui.C1);
         gLegend.setSingleLine(true);
         gLegend.setEllipsize(TextUtils.TruncateAt.END);
         gLegend.setClickable(true);
         gLegend.setOnClickListener(v -> showOpenPlatformMenu());
         gFoot.addView(gLegend, Ui.lp(Ui.MATCH, Ui.WRAP));
-        gamesContent.addView(gFoot, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 6, 2, 0));
+        gamesPane.addView(gFoot, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM));
 
-        gamesPane.addView(gamesContent, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         root.addView(gamesPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         reloadPlatforms();
@@ -417,8 +416,8 @@ final class PlatformsView {
             child.setRotationY((float) Math.toDegrees(theta) * 0.85f);
             child.setZ(cosT * 28f);
 
-            // Escala continua da esfera (o zoom extra do item central anima suavemente no card interno)
-            float scale = Math.max(0.56f, 0.56f + 0.44f * cosT);
+            // Circulos diminuem progressivamente conforme se afastam do centro (quanto mais na ponta, menor)
+            float scale = Math.max(0.26f, (float) (0.26 + 0.74 * Math.pow(Math.max(0f, cosT), 1.55)));
             child.setScaleX(scale);
             child.setScaleY(scale);
 
@@ -541,52 +540,8 @@ final class PlatformsView {
     }
 
     private void showGameDetail(RomStore.Game g) {
+        // Mantem o fundo animado de ondas PS3/PSP sem substituir pelo screenshot do jogo
         updateGamesHeader();
-        if (g == null) {
-            bgScreenshot.setImageBitmap(null);
-            bgScreenshot.setVisibility(View.GONE);
-            bgScrim.setVisibility(View.GONE);
-            return;
-        }
-
-        // Screenshot no fundo com opacidade baixa + leve camada escura
-        if (g.screenshotPath != null && !g.screenshotPath.isEmpty()) {
-            Bitmap cachedSs = ssCache.get(g.screenshotPath);
-            if (cachedSs != null && !cachedSs.isRecycled()) {
-                bgScreenshot.setImageBitmap(cachedSs);
-                bgScreenshot.setVisibility(View.VISIBLE);
-                bgScrim.setVisibility(View.VISIBLE);
-            } else {
-                final String ssPath = g.screenshotPath;
-                Sh.bg(() -> {
-                    Bitmap b = null;
-                    try {
-                        if (new File(ssPath).isFile()) b = BitmapFactory.decodeFile(ssPath);
-                    } catch (Throwable ignored) {
-                    }
-                    final Bitmap bmp = b;
-                    if (bmp != null) ssCache.put(ssPath, bmp);
-                    Sh.main(() -> {
-                        if (selectedGameIdx >= 0 && selectedGameIdx < games.size()
-                                && ssPath.equals(games.get(selectedGameIdx).screenshotPath)) {
-                            if (bmp != null) {
-                                bgScreenshot.setImageBitmap(bmp);
-                                bgScreenshot.setVisibility(View.VISIBLE);
-                                bgScrim.setVisibility(View.VISIBLE);
-                            } else {
-                                bgScreenshot.setImageBitmap(null);
-                                bgScreenshot.setVisibility(View.GONE);
-                                bgScrim.setVisibility(View.GONE);
-                            }
-                        }
-                    });
-                });
-            }
-        } else {
-            bgScreenshot.setImageBitmap(null);
-            bgScreenshot.setVisibility(View.GONE);
-            bgScrim.setVisibility(View.GONE);
-        }
     }
 
     // ==================== MENUS E CONFIGURACAO ====================

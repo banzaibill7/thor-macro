@@ -466,7 +466,7 @@ public final class Platforms {
         }
     }
 
-    /** Gera um emblema moderno Y2K / Frutiger Aero ocupando 100% do frame do card. */
+    /** Gera um orbe circular Y2K / Frutiger Aero com o logo autentico de cada console. */
     public static synchronized Bitmap badgeBitmap(Context c, Spec spec) {
         Bitmap cached = BADGE_CACHE.get(spec.id);
         if (cached != null && !cached.isRecycled()) return cached;
@@ -480,66 +480,496 @@ public final class Platforms {
         float cy = h * 0.5f;
         float r = w * 0.5f - 3f;
 
-        // Orbe circular ocupando todo o frame com gradiente radial Frutiger Aero
+        // Orbe circular de vidro escuro levemente colorido com a cor do console (para destacar as cores do logo)
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setShader(new android.graphics.RadialGradient(cx - r * 0.35f, cy - r * 0.45f, r * 1.75f,
-                new int[]{cols[0], cols[1], darken(cols[1], 0.62f)},
-                new float[]{0f, 0.62f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        int tintedTop = blendColor(0xFF1A2946, cols[0], 0.30f);
+        int tintedMid = blendColor(0xFF0E182D, cols[1], 0.28f);
+        int tintedBot = blendColor(0xFF070D1A, cols[1], 0.18f);
+        p.setShader(new android.graphics.RadialGradient(cx - r * 0.30f, cy - r * 0.42f, r * 1.65f,
+                new int[]{tintedTop, tintedMid, tintedBot},
+                new float[]{0f, 0.58f, 1f}, android.graphics.Shader.TileMode.CLAMP));
         cv.drawCircle(cx, cy, r, p);
 
-        // Reflexo de vidro especular (estilo bolha Y2K / Aero)
+        // Desenha o logo caracteristico do console respeitando suas cores autenticas
         android.graphics.Path clip = new android.graphics.Path();
-        clip.addCircle(cx, cy, r, android.graphics.Path.Direction.CW);
+        clip.addCircle(cx, cy, r - 2f, android.graphics.Path.Direction.CW);
         int save = cv.save();
         cv.clipPath(clip);
+        drawConsoleLogo(cv, spec, cx, cy, r);
+
+        // Reflexo de vidro especular Frutiger Aero por cima do orbe
         Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gloss.setShader(new android.graphics.LinearGradient(0, cy - r, 0, cy + 6f,
-                0x88FFFFFF, 0x06FFFFFF, android.graphics.Shader.TileMode.CLAMP));
-        android.graphics.RectF oval = new android.graphics.RectF(cx - r * 0.82f, cy - r * 0.98f, cx + r * 0.82f, cy + 4f);
+        gloss.setShader(new android.graphics.LinearGradient(0, cy - r, 0, cy + 4f,
+                0x52FFFFFF, 0x04FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        android.graphics.RectF oval = new android.graphics.RectF(cx - r * 0.84f, cy - r * 1.00f, cx + r * 0.84f, cy - 4f);
         cv.drawOval(oval, gloss);
-        // Luz rebatida na base da bolha
-        gloss.setShader(new android.graphics.RadialGradient(cx, cy + r * 1.05f, r * 0.85f,
-                new int[]{0x48FFFFFF, 0x00FFFFFF}, null, android.graphics.Shader.TileMode.CLAMP));
-        cv.drawCircle(cx, cy + r * 1.05f, r * 0.85f, gloss);
+        // Brilho sutil rebatido na base da bolha
+        gloss.setShader(new android.graphics.RadialGradient(cx, cy + r * 1.06f, r * 0.80f,
+                new int[]{(cols[0] & 0x00FFFFFF) | 0x44000000, 0x00000000}, null, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy + r * 1.06f, r * 0.80f, gloss);
         cv.restoreToCount(save);
 
-        // Borda fina de vidro luminoso
+        // Aro fino de vidro luminoso
         Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(3f);
-        rim.setColor(0x88FFFFFF);
+        rim.setColor(0x80FFFFFF);
         cv.drawCircle(cx, cy, r - 1.5f, rim);
-
-        // Sigla da plataforma centralizada com leve sombra
-        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        tp.setColor(0xFFFFFFFF);
-        tp.setTypeface(Ui.fontBold != null ? Ui.fontBold : Typeface.DEFAULT_BOLD);
-        tp.setTextAlign(Paint.Align.CENTER);
-        tp.setTextSize(spec.badge.length() <= 3 ? 70f : spec.badge.length() <= 5 ? 54f : 42f);
-        while (tp.measureText(spec.badge) > r * 1.55f && tp.getTextSize() > 20f) {
-            tp.setTextSize(tp.getTextSize() - 2f);
-        }
-        tp.setShadowLayer(10f, 0f, 4f, 0x88000000);
-        Paint.FontMetrics fm = tp.getFontMetrics();
-        float textY = (cy - 8f) - (fm.ascent + fm.descent) * 0.5f;
-        cv.drawText(spec.badge, cx, textY, tp);
-
-        // Nome da plataforma dentro do circulo, na parte inferior
-        Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
-        np.setColor(0xDEFFFFFF);
-        np.setTypeface(Ui.font != null ? Ui.font : Typeface.SANS_SERIF);
-        np.setTextAlign(Paint.Align.CENTER);
-        np.setTextSize(19f);
-        float nameY = cy + r * 0.56f;
-        float maxW = 2f * (float) Math.sqrt(Math.max(1f, r * r - (r * 0.62f) * (r * 0.62f))) - 24f;
-        while (np.measureText(spec.name) > maxW && np.getTextSize() > 11f) {
-            np.setTextSize(np.getTextSize() - 1f);
-        }
-        np.setShadowLayer(6f, 0f, 2f, 0x77000000);
-        cv.drawText(spec.name, cx, nameY, np);
 
         BADGE_CACHE.put(spec.id, bmp);
         return bmp;
+    }
+
+    private static int blendColor(int base, int tint, float ratio) {
+        int r1 = (base >> 16) & 0xFF, g1 = (base >> 8) & 0xFF, b1 = base & 0xFF;
+        int r2 = (tint >> 16) & 0xFF, g2 = (tint >> 8) & 0xFF, b2 = tint & 0xFF;
+        int r = Math.round(r1 + (r2 - r1) * ratio);
+        int g = Math.round(g1 + (g2 - g1) * ratio);
+        int b = Math.round(b1 + (b2 - b1) * ratio);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** Desenha o logo vetorial autentico de cada console respeitando as cores oficiais na estetica Aero. */
+    private static void drawConsoleLogo(Canvas cv, Spec spec, float cx, float cy, float r) {
+        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        f.setStyle(Paint.Style.FILL);
+        Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
+        s.setStyle(Paint.Style.STROKE);
+        s.setStrokeCap(Paint.Cap.ROUND);
+        s.setStrokeJoin(Paint.Join.ROUND);
+        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+        t.setTextAlign(Paint.Align.CENTER);
+        t.setTypeface(Ui.fontBold != null ? Ui.fontBold : Typeface.DEFAULT_BOLD);
+        t.setShadowLayer(8f, 0f, 3f, 0x88000000);
+
+        String id = spec.id != null ? spec.id : "";
+        switch (id) {
+            case "switch": {
+                // Joy-Con iconico Nintendo Switch (vermelho vibrante #E60012 + branco)
+                float h = r * 0.88f, w = r * 0.40f, gap = r * 0.09f;
+                float top = cy - h * 0.5f, bot = cy + h * 0.5f;
+                float rad = w * 0.56f;
+                // Joy-Con esquerdo (contorno branco/vermelho)
+                s.setColor(0xFFFFFFFF);
+                s.setStrokeWidth(9f);
+                android.graphics.Path leftP = new android.graphics.Path();
+                leftP.addRoundRect(new android.graphics.RectF(cx - gap * 0.5f - w, top, cx - gap * 0.5f, bot),
+                        new float[]{rad, rad, 6f, 6f, 6f, 6f, rad, rad}, android.graphics.Path.Direction.CW);
+                f.setColor(0xFF00C3E3);
+                cv.drawPath(leftP, f);
+                cv.drawPath(leftP, s);
+                f.setColor(0xFFFFFFFF);
+                cv.drawCircle(cx - gap * 0.5f - w * 0.5f, top + h * 0.30f, w * 0.22f, f);
+
+                // Joy-Con direito (vermelho solido #FF3B30)
+                android.graphics.Path rightP = new android.graphics.Path();
+                rightP.addRoundRect(new android.graphics.RectF(cx + gap * 0.5f, top, cx + gap * 0.5f + w, bot),
+                        new float[]{6f, 6f, rad, rad, rad, rad, 6f, 6f}, android.graphics.Path.Direction.CW);
+                f.setColor(0xFFFF3846);
+                cv.drawPath(rightP, f);
+                s.setColor(0xCCFFFFFF);
+                s.setStrokeWidth(4f);
+                cv.drawPath(rightP, s);
+                f.setColor(0xFFFFFFFF);
+                cv.drawCircle(cx + gap * 0.5f + w * 0.5f, top + h * 0.64f, w * 0.22f, f);
+                break;
+            }
+            case "n64": {
+                // Logo N 3D geometrico classico com as 4 cores oficiais (Azul, Verde, Amarelo, Vermelho)
+                float u = r * 0.54f;
+                // Coluna esquerda (Azul #0066CC)
+                f.setColor(0xFF0066CC);
+                cv.drawRect(cx - u, cy - u * 0.85f, cx - u * 0.48f, cy + u * 0.85f, f);
+                // Coluna direita (Verde #00A651)
+                f.setColor(0xFF00A651);
+                cv.drawRect(cx + u * 0.48f, cy - u * 0.85f, cx + u, cy + u * 0.85f, f);
+                // Diagonal principal (Vermelho #E60012)
+                android.graphics.Path diag = new android.graphics.Path();
+                diag.moveTo(cx - u, cy - u * 0.85f);
+                diag.lineTo(cx - u * 0.44f, cy - u * 0.85f);
+                diag.lineTo(cx + u, cy + u * 0.85f);
+                diag.lineTo(cx + u * 0.44f, cy + u * 0.85f);
+                diag.close();
+                f.setColor(0xFFE60012);
+                cv.drawPath(diag, f);
+                // Topos amarelos 3D (#FFD100)
+                f.setColor(0xFFFFD100);
+                android.graphics.Path topL = new android.graphics.Path();
+                topL.moveTo(cx - u, cy - u * 0.85f);
+                topL.lineTo(cx - u * 0.72f, cy - u * 1.12f);
+                topL.lineTo(cx - u * 0.20f, cy - u * 1.12f);
+                topL.lineTo(cx - u * 0.44f, cy - u * 0.85f);
+                topL.close();
+                cv.drawPath(topL, f);
+                android.graphics.Path topR = new android.graphics.Path();
+                topR.moveTo(cx + u * 0.48f, cy - u * 0.85f);
+                topR.lineTo(cx + u * 0.74f, cy - u * 1.12f);
+                topR.lineTo(cx + u * 1.18f, cy - u * 1.12f);
+                topR.lineTo(cx + u, cy - u * 0.85f);
+                topR.close();
+                cv.drawPath(topR, f);
+                break;
+            }
+            case "gc": {
+                // Cubo isometrico G do GameCube (roxo/indigo #7B61FF + cubo interno)
+                float R = r * 0.62f;
+                float dx = R * 0.866f, dy = R * 0.5f;
+                // Hexagono externo (roxo)
+                s.setColor(0xFF8B72FF);
+                s.setStrokeWidth(16f);
+                android.graphics.Path gPath = new android.graphics.Path();
+                gPath.moveTo(cx + dx * 0.85f, cy - dy * 0.45f);
+                gPath.lineTo(cx, cy - R);
+                gPath.lineTo(cx - dx, cy - dy);
+                gPath.lineTo(cx - dx, cy + dy);
+                gPath.lineTo(cx, cy + R);
+                gPath.lineTo(cx + dx, cy + dy);
+                gPath.lineTo(cx + dx, cy);
+                gPath.lineTo(cx + dx * 0.22f, cy + dy * 0.15f);
+                cv.drawPath(gPath, s);
+                // Cubo interno brilhante
+                float ir = R * 0.36f;
+                float idx = ir * 0.866f, idy = ir * 0.5f;
+                android.graphics.Path topFace = new android.graphics.Path();
+                topFace.moveTo(cx, cy - ir);
+                topFace.lineTo(cx + idx, cy - idy);
+                topFace.lineTo(cx, cy);
+                topFace.lineTo(cx - idx, cy - idy);
+                topFace.close();
+                f.setColor(0xFFD6CCFF);
+                cv.drawPath(topFace, f);
+                android.graphics.Path leftFace = new android.graphics.Path();
+                leftFace.moveTo(cx - idx, cy - idy);
+                leftFace.lineTo(cx, cy);
+                leftFace.lineTo(cx, cy + ir);
+                leftFace.lineTo(cx - idx, cy + idy);
+                leftFace.close();
+                f.setColor(0xFF6B4EFF);
+                cv.drawPath(leftFace, f);
+                android.graphics.Path rightFace = new android.graphics.Path();
+                rightFace.moveTo(cx + idx, cy - idy);
+                rightFace.lineTo(cx, cy);
+                rightFace.lineTo(cx, cy + ir);
+                rightFace.lineTo(cx + idx, cy + idy);
+                rightFace.close();
+                f.setColor(0xFF4730B8);
+                cv.drawPath(rightFace, f);
+                break;
+            }
+            case "snes": {
+                // 4 botoes coloridos inclinados do Super Famicom / SNES (vermelho, amarelo, verde, azul)
+                cv.save();
+                cv.rotate(-26f, cx, cy - 10f);
+                int[] snesCols = {0xFFE60012, 0xFFFFD100, 0xFF00A651, 0xFF0066CC};
+                float[][] pts = {
+                        {cx - 26f, cy - 30f}, {cx + 18f, cy - 30f},
+                        {cx - 18f, cy + 8f},  {cx + 26f, cy + 8f}
+                };
+                for (int i = 0; i < 4; i++) {
+                    f.setColor(snesCols[i]);
+                    cv.drawOval(new android.graphics.RectF(pts[i][0] - 20f, pts[i][1] - 14f,
+                            pts[i][0] + 20f, pts[i][1] + 14f), f);
+                }
+                cv.restore();
+                t.setColor(0xFFEAE6FF);
+                t.setTextSize(28f);
+                cv.drawText("SNES", cx, cy + r * 0.56f, t);
+                break;
+            }
+            case "nes": {
+                // Emblema classico vermelho/prata NES
+                s.setColor(0xFFE60012);
+                s.setStrokeWidth(7f);
+                android.graphics.RectF pill = new android.graphics.RectF(cx - r * 0.68f, cy - r * 0.30f, cx + r * 0.68f, cy + r * 0.30f);
+                f.setColor(0x33E60012);
+                cv.drawRoundRect(pill, 28f, 28f, f);
+                cv.drawRoundRect(pill, 28f, 28f, s);
+                t.setColor(0xFFFF3B30);
+                t.setTextSize(54f);
+                Paint.FontMetrics fm = t.getFontMetrics();
+                cv.drawText("NES", cx, cy - (fm.ascent + fm.descent) * 0.5f, t);
+                break;
+            }
+            case "gb": {
+                // Game Boy DMG classico: mini tela verde-oliva + botoes magenta + texto italico azul-indigo
+                f.setColor(0xFF9BBC0F);
+                android.graphics.RectF scr = new android.graphics.RectF(cx - 46f, cy - 58f, cx + 46f, cy + 4f);
+                cv.drawRoundRect(scr, 10f, 10f, f);
+                s.setColor(0xFF306230);
+                s.setStrokeWidth(5f);
+                cv.drawRoundRect(scr, 10f, 10f, s);
+                // Botoes A/B magenta
+                f.setColor(0xFFC2185B);
+                cv.drawCircle(cx + 22f, cy + 28f, 11f, f);
+                cv.drawCircle(cx + 46f, cy + 18f, 11f, f);
+                // D-pad escuro
+                f.setColor(0xFFCBD5E1);
+                cv.drawRect(cx - 46f, cy + 20f, cx - 18f, cy + 30f, f);
+                cv.drawRect(cx - 37f, cy + 11f, cx - 27f, cy + 39f, f);
+                t.setColor(0xFF818CF8);
+                t.setTextSize(24f);
+                t.setTextSkewX(-0.22f);
+                cv.drawText("GAME BOY", cx, cy + r * 0.60f, t);
+                t.setTextSkewX(0f);
+                break;
+            }
+            case "gbc": {
+                // GAME BOY + COLOR colorido oficial (C=vermelho, O=roxo, L=verde, O=amarelo, R=ciano)
+                t.setColor(0xFFE2E8F0);
+                t.setTextSize(24f);
+                t.setTextSkewX(-0.18f);
+                cv.drawText("GAME BOY", cx, cy - 16f, t);
+                t.setTextSkewX(0f);
+                String word = "COLOR";
+                int[] colArr = {0xFFFF2E63, 0xFFA855F7, 0xFF22C55E, 0xFFFACC15, 0xFF38BDF8};
+                t.setTextSize(42f);
+                float startX = cx - 64f;
+                float step = 32f;
+                for (int i = 0; i < word.length(); i++) {
+                    t.setColor(colArr[i]);
+                    cv.drawText(String.valueOf(word.charAt(i)), startX + i * step, cy + 34f, t);
+                }
+                break;
+            }
+            case "gba": {
+                // GAME BOY ADVANCE: faixa indigo/violeta inclinada
+                t.setColor(0xFFC7D2FE);
+                t.setTextSize(23f);
+                t.setTextSkewX(-0.20f);
+                cv.drawText("GAME BOY", cx, cy - 14f, t);
+                t.setColor(0xFF818CF8);
+                t.setTextSize(34f);
+                cv.drawText("ADVANCE", cx, cy + 28f, t);
+                t.setTextSkewX(0f);
+                s.setColor(0xFF6366F1);
+                s.setStrokeWidth(5f);
+                cv.drawLine(cx - 64f, cy + 40f, cx + 64f, cy + 40f, s);
+                break;
+            }
+            case "nds": {
+                // Nintendo DS: duas telas sobrepostas + DS prata/azul
+                s.setColor(0xFFE2E8F0);
+                s.setStrokeWidth(6f);
+                cv.drawRoundRect(new android.graphics.RectF(cx - 56f, cy - 52f, cx - 4f, cy - 6f), 8f, 8f, s);
+                s.setColor(0xFF60A5FA);
+                cv.drawRoundRect(new android.graphics.RectF(cx + 4f, cy - 32f, cx + 56f, cy + 14f), 8f, 8f, s);
+                t.setColor(0xFFFFFFFF);
+                t.setTextSize(42f);
+                cv.drawText("DS", cx, cy + 62f, t);
+                break;
+            }
+            case "3ds": {
+                // Nintendo 3DS: '3' vermelho vibrante + 'DS' branco + barra
+                t.setTextSize(56f);
+                t.setTextAlign(Paint.Align.LEFT);
+                float totalW = t.measureText("3DS");
+                float sx = cx - totalW * 0.5f;
+                float y = cy + 16f;
+                t.setColor(0xFFFF2E3B);
+                cv.drawText("3", sx, y, t);
+                t.setColor(0xFFFFFFFF);
+                cv.drawText("DS", sx + t.measureText("3"), y, t);
+                t.setTextAlign(Paint.Align.CENTER);
+                f.setColor(0xFFFF2E3B);
+                cv.drawRoundRect(new android.graphics.RectF(cx - 58f, cy + 28f, cx + 58f, cy + 36f), 4f, 4f, f);
+                break;
+            }
+            case "wii": {
+                // Wii limpo com os dois pontos ciano brilhantes
+                t.setColor(0xFFF1F5F9);
+                t.setTextSize(68f);
+                Paint.FontMetrics fm = t.getFontMetrics();
+                float wy = cy - (fm.ascent + fm.descent) * 0.5f + 4f;
+                cv.drawText("Wii", cx, wy, t);
+                f.setColor(0xFF38BDF8);
+                cv.drawCircle(cx + 22f, cy - 34f, 6.5f, f);
+                cv.drawCircle(cx + 44f, cy - 34f, 6.5f, f);
+                break;
+            }
+            case "wiiu": {
+                // Wii + quadrado arredondado ciano #009AC7 com U branco
+                t.setColor(0xFFF1F5F9);
+                t.setTextSize(44f);
+                cv.drawText("Wii", cx - 28f, cy + 16f, t);
+                f.setColor(0xFF00A8E8);
+                android.graphics.RectF uBox = new android.graphics.RectF(cx + 16f, cy - 30f, cx + 76f, cy + 30f);
+                cv.drawRoundRect(uBox, 16f, 16f, f);
+                t.setColor(0xFFFFFFFF);
+                t.setTextSize(42f);
+                cv.drawText("U", uBox.centerX(), uBox.centerY() + 15f, t);
+                break;
+            }
+            case "ps1": {
+                // PlayStation classico: P vermelho de pe + S colorido deitado (amarelo, verde, azul)
+                // Fita S deitada na base
+                s.setStrokeWidth(14f);
+                s.setColor(0xFFFACC15);
+                cv.drawArc(new android.graphics.RectF(cx - 64f, cy + 4f, cx + 4f, cy + 50f), 110f, 150f, false, s);
+                s.setColor(0xFF00C2A8);
+                cv.drawLine(cx - 28f, cy + 36f, cx + 24f, cy + 16f, s);
+                s.setColor(0xFF2E7DFF);
+                cv.drawArc(new android.graphics.RectF(cx - 2f, cy + 2f, cx + 66f, cy + 48f), -70f, 160f, false, s);
+                // P vermelho vertical
+                f.setColor(0xFFE60023);
+                cv.drawRect(cx - 12f, cy - 62f, cx + 8f, cy + 48f, f);
+                s.setColor(0xFFE60023);
+                s.setStrokeWidth(16f);
+                cv.drawArc(new android.graphics.RectF(cx - 4f, cy - 56f, cx + 52f, cy + 2f), -90f, 180f, false, s);
+                break;
+            }
+            case "ps2": {
+                // PS2 azul eletrico geometrico
+                t.setTextSize(62f);
+                t.setShader(new android.graphics.LinearGradient(cx, cy - 36f, cx, cy + 36f,
+                        0xFF5CE1FF, 0xFF2563EB, android.graphics.Shader.TileMode.CLAMP));
+                t.setLetterSpacing(0.06f);
+                Paint.FontMetrics fm = t.getFontMetrics();
+                cv.drawText("PS2", cx, cy - (fm.ascent + fm.descent) * 0.5f, t);
+                t.setShader(null);
+                t.setLetterSpacing(0f);
+                break;
+            }
+            case "ps3": {
+                // PS3 prata-branco futurista com brilho azul
+                t.setTextSize(60f);
+                t.setColor(0xFFF8FAFC);
+                t.setShadowLayer(14f, 0f, 0f, 0xCC3B82F6);
+                t.setLetterSpacing(0.08f);
+                Paint.FontMetrics fm = t.getFontMetrics();
+                cv.drawText("PS3", cx, cy - (fm.ascent + fm.descent) * 0.5f, t);
+                t.setLetterSpacing(0f);
+                break;
+            }
+            case "psp": {
+                // PSP fino geometrico prata-ciano
+                s.setColor(0xFFE2F1FF);
+                s.setStrokeWidth(7f);
+                // Contorno capsula sutil
+                cv.drawRoundRect(new android.graphics.RectF(cx - 72f, cy - 32f, cx + 72f, cy + 32f), 32f, 32f, s);
+                t.setColor(0xFFFFFFFF);
+                t.setTextSize(42f);
+                t.setLetterSpacing(0.14f);
+                Paint.FontMetrics fm = t.getFontMetrics();
+                cv.drawText("PSP", cx, cy - (fm.ascent + fm.descent) * 0.5f, t);
+                t.setLetterSpacing(0f);
+                break;
+            }
+            case "dc": {
+                // Espiral laranja classica do Dreamcast (#FF6B00)
+                s.setColor(0xFFFF6B00);
+                s.setStrokeWidth(11f);
+                android.graphics.Path sp = new android.graphics.Path();
+                boolean first = true;
+                for (int deg = 0; deg <= 760; deg += 10) {
+                    double aRad = Math.toRadians(deg);
+                    float rr = (deg / 760f) * (r * 0.58f);
+                    float px = cx + (float) Math.cos(aRad) * rr;
+                    float py = cy + (float) Math.sin(aRad) * rr;
+                    if (first) {
+                        sp.moveTo(px, py);
+                        first = false;
+                    } else {
+                        sp.lineTo(px, py);
+                    }
+                }
+                cv.drawPath(sp, s);
+                break;
+            }
+            case "saturn": {
+                // Planeta Saturno azul com anel dourado inclinado
+                f.setShader(new android.graphics.RadialGradient(cx - 12f, cy - 12f, 44f,
+                        0xFF60A5FA, 0xFF1E3A8A, android.graphics.Shader.TileMode.CLAMP));
+                cv.drawCircle(cx, cy, 38f, f);
+                f.setShader(null);
+                cv.save();
+                cv.rotate(-24f, cx, cy);
+                s.setColor(0xFFFACC15);
+                s.setStrokeWidth(9f);
+                cv.drawOval(new android.graphics.RectF(cx - 72f, cy - 20f, cx + 72f, cy + 20f), s);
+                cv.restore();
+                break;
+            }
+            case "gg": {
+                // 3 ovais inclinados RGB do Game Gear (Vermelho, Verde, Azul)
+                cv.save();
+                cv.rotate(-20f, cx, cy);
+                int[] ggCols = {0xFFEF4444, 0xFF22C55E, 0xFF3B82F6};
+                for (int i = 0; i < 3; i++) {
+                    f.setColor(ggCols[i]);
+                    float ox = cx + (i - 1) * 34f;
+                    cv.drawOval(new android.graphics.RectF(ox - 16f, cy - 34f, ox + 16f, cy + 34f), f);
+                }
+                cv.restore();
+                break;
+            }
+            case "md": {
+                // Mega Drive / Genesis: MD azul/dourado + 16-BIT
+                t.setTextSize(54f);
+                t.setShader(new android.graphics.LinearGradient(cx, cy - 30f, cx, cy + 20f,
+                        0xFF93C5FD, 0xFF2563EB, android.graphics.Shader.TileMode.CLAMP));
+                t.setTextSkewX(-0.18f);
+                cv.drawText("MD", cx, cy + 12f, t);
+                t.setShader(null);
+                t.setTextSkewX(0f);
+                t.setColor(0xFFFACC15);
+                t.setTextSize(22f);
+                cv.drawText("16-BIT", cx, cy + 46f, t);
+                break;
+            }
+            case "sms": {
+                // Master System: faixa vermelha e azul + SMS
+                f.setColor(0xFFDC2626);
+                cv.drawRect(cx - 64f, cy - 30f, cx + 64f, cy - 22f, f);
+                f.setColor(0xFF2563EB);
+                cv.drawRect(cx - 64f, cy + 24f, cx + 64f, cy + 32f, f);
+                t.setColor(0xFFFFFFFF);
+                t.setTextSize(46f);
+                cv.drawText("SMS", cx, cy + 14f, t);
+                break;
+            }
+            case "neogeo": {
+                // NEO•GEO dourado SNK
+                t.setShader(new android.graphics.LinearGradient(cx, cy - 40f, cx, cy + 40f,
+                        0xFFFEF08A, 0xFFD97706, android.graphics.Shader.TileMode.CLAMP));
+                t.setTextSize(38f);
+                cv.drawText("NEO", cx, cy - 6f, t);
+                cv.drawText("GEO", cx, cy + 36f, t);
+                t.setShader(null);
+                break;
+            }
+            case "pce": {
+                // PC Engine vermelho e ouro
+                t.setColor(0xFFFF3B30);
+                t.setTextSize(46f);
+                cv.drawText("PC", cx, cy - 4f, t);
+                t.setColor(0xFFFBBF24);
+                t.setTextSize(26f);
+                cv.drawText("ENGINE", cx, cy + 32f, t);
+                break;
+            }
+            case "arcade": {
+                // Manche arcade neon magenta + botoes ciano/amarelo
+                f.setColor(0xFF334155);
+                cv.drawRoundRect(new android.graphics.RectF(cx - 56f, cy + 12f, cx + 56f, cy + 46f), 14f, 14f, f);
+                s.setColor(0xFFE2E8F0);
+                s.setStrokeWidth(9f);
+                cv.drawLine(cx - 22f, cy + 16f, cx - 22f, cy - 28f, s);
+                f.setColor(0xFFEC4899);
+                cv.drawCircle(cx - 22f, cy - 36f, 20f, f);
+                f.setColor(0xFF38BDF8);
+                cv.drawCircle(cx + 14f, cy + 28f, 10f, f);
+                f.setColor(0xFFFACC15);
+                cv.drawCircle(cx + 38f, cy + 20f, 10f, f);
+                break;
+            }
+            default: {
+                t.setColor(0xFFFFFFFF);
+                t.setTextSize(spec.badge.length() <= 3 ? 60f : 42f);
+                Paint.FontMetrics fm = t.getFontMetrics();
+                cv.drawText(spec.badge, cx, cy - (fm.ascent + fm.descent) * 0.5f, t);
+                break;
+            }
+        }
     }
 
     private static int darken(int color, float f) {

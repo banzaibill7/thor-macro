@@ -306,33 +306,105 @@ public final class Ui {
         }
     }
 
-    // ---------- Fundo atmosferico difuso (PS5 / Frutiger Aero) ----------
+    // ---------- Fundo atmosferico difuso com Ondas animadas estilo PS3 / PSP XMB ----------
 
     private static final class AmbientAeroDrawable extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint waveFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint waveCrest = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path fillPath = new Path();
+        private final Path crestPath = new Path();
         private Shader baseGrad;
         private Shader blob1, blob2, blob3;
+        private Shader waveGrad0, waveGrad1, waveGrad2;
+        private int lastW, lastH;
+        private final Runnable tick = this::invalidateSelf;
+
+        AmbientAeroDrawable() {
+            waveFill.setStyle(Paint.Style.FILL);
+            waveCrest.setStyle(Paint.Style.STROKE);
+            waveCrest.setStrokeCap(Paint.Cap.ROUND);
+        }
 
         @Override
         protected void onBoundsChange(Rect b) {
             super.onBoundsChange(b);
             int w = Math.max(1, b.width());
             int h = Math.max(1, b.height());
+            lastW = w;
+            lastH = h;
             baseGrad = new LinearGradient(0, 0, w * 0.25f, h,
-                    new int[]{0xFF060B18, 0xFF0C1730, 0xFF081022},
+                    new int[]{0xFF050A16, 0xFF0B1630, 0xFF070F20},
                     new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-            // Ponto difuso azul-ciano no canto superior esquerdo
             blob1 = new RadialGradient(w * 0.16f, h * 0.18f, Math.max(w, h) * 0.58f,
-                    new int[]{0x481E78FF, 0x1A0EA5E9, 0x00000000},
+                    new int[]{0x421E78FF, 0x160EA5E9, 0x00000000},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
-            // Ponto difuso violeta-indigo no canto direito
             blob2 = new RadialGradient(w * 0.86f, h * 0.34f, Math.max(w, h) * 0.52f,
-                    new int[]{0x426D28D9, 0x183B82F6, 0x00000000},
+                    new int[]{0x3C6D28D9, 0x143B82F6, 0x00000000},
                     new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-            // Ponto difuso aqua/turquesa suave na parte inferior central
             blob3 = new RadialGradient(w * 0.50f, h * 0.92f, Math.max(w, h) * 0.55f,
-                    new int[]{0x3006B6D4, 0x101E40AF, 0x00000000},
+                    new int[]{0x2806B6D4, 0x0E1E40AF, 0x00000000},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+
+            // Gradientes suaves das 3 faixas de seda (ondas PS3/PSP)
+            waveGrad0 = new LinearGradient(0, h * 0.28f, 0, h * 0.88f,
+                    new int[]{0x2E5CE1FF, 0x123898FF, 0x00000000},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+            waveGrad1 = new LinearGradient(0, h * 0.32f, 0, h * 0.92f,
+                    new int[]{0x288B5CF6, 0x102563EB, 0x00000000},
+                    new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP);
+            waveGrad2 = new LinearGradient(0, h * 0.36f, 0, h * 0.98f,
+                    new int[]{0x2438BDF8, 0x0C06B6D4, 0x00000000},
+                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP);
+        }
+
+        @Override
+        public boolean setVisible(boolean visible, boolean restart) {
+            boolean changed = super.setVisible(visible, restart);
+            if (!visible) unscheduleSelf(tick);
+            else invalidateSelf();
+            return changed;
+        }
+
+        private void drawWaveRibbon(Canvas cv, float w, float h, float baseY, float amp1, float amp2,
+                                    float freq1, float freq2, float phase1, float phase2,
+                                    float thickness, Shader fillShader, int crestColor, float crestW) {
+            fillPath.reset();
+            crestPath.reset();
+            int steps = 28;
+            float dx = w / steps;
+            for (int i = 0; i <= steps; i++) {
+                float x = i * dx;
+                float nx = i / (float) steps;
+                float y = baseY
+                        + (float) Math.sin(nx * freq1 + phase1) * amp1
+                        + (float) Math.sin(nx * freq2 + phase2) * amp2;
+                if (i == 0) {
+                    fillPath.moveTo(x, y);
+                    crestPath.moveTo(x, y);
+                } else {
+                    fillPath.lineTo(x, y);
+                    crestPath.lineTo(x, y);
+                }
+            }
+            // Volta pela borda inferior da fita (seda flutuante estilo XMB)
+            for (int i = steps; i >= 0; i--) {
+                float x = i * dx;
+                float nx = i / (float) steps;
+                float y = baseY + thickness
+                        + (float) Math.sin(nx * freq1 + phase1 + 0.55f) * (amp1 * 0.72f)
+                        + (float) Math.sin(nx * freq2 + phase2 - 0.40f) * (amp2 * 0.85f);
+                fillPath.lineTo(x, y);
+            }
+            fillPath.close();
+
+            waveFill.setShader(fillShader);
+            cv.drawPath(fillPath, waveFill);
+            waveFill.setShader(null);
+
+            waveCrest.setColor(crestColor);
+            waveCrest.setStrokeWidth(crestW);
+            cv.drawPath(crestPath, waveCrest);
         }
 
         @Override
@@ -355,6 +427,30 @@ public final class Ui {
                 canvas.drawRect(b, paint);
             }
             paint.setShader(null);
+
+            if (lastW > 0 && lastH > 0) {
+                long now = SystemClock.uptimeMillis();
+                float t = now * 0.00055f; // movimento fluido e relaxante estilo XMB
+                float w = lastW;
+                float h = lastH;
+
+                drawWaveRibbon(canvas, w, h, h * 0.46f, h * 0.085f, h * 0.038f,
+                        4.2f, 7.6f, t * 1.00f, -t * 0.72f,
+                        h * 0.24f, waveGrad1, 0x30C4B5FD, 2.0f);
+
+                drawWaveRibbon(canvas, w, h, h * 0.54f, h * 0.095f, h * 0.042f,
+                        3.6f, 6.8f, -t * 0.85f + 1.4f, t * 0.65f,
+                        h * 0.22f, waveGrad0, 0x48B8F2FF, 2.4f);
+
+                drawWaveRibbon(canvas, w, h, h * 0.62f, h * 0.070f, h * 0.032f,
+                        4.8f, 8.2f, t * 1.18f + 2.8f, -t * 0.88f,
+                        h * 0.18f, waveGrad2, 0x3A7CEEFF, 1.8f);
+
+                if (isVisible()) {
+                    unscheduleSelf(tick);
+                    scheduleSelf(tick, now + 24L);
+                }
+            }
         }
 
         @Override
