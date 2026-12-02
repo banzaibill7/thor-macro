@@ -23,10 +23,12 @@ public final class EmulatorLauncher {
         }
         // Se o emulador escolhido (do jogo ou da plataforma) e Peanuts Native e ha build pronta, abre pelo title_id!
         if ("peanuts".equals(emu.kind) && game.peanutsUri != null && !game.peanutsUri.isEmpty()) {
+            OverlayService.showForGame(a, game.cleanName(), spec != null ? spec.name : "");
             launchPeanutsTitle(a, game.peanutsUri);
             return;
         }
         if (game.path != null && game.path.startsWith("peanuts://")) {
+            OverlayService.showForGame(a, game.cleanName(), spec != null ? spec.name : "");
             launchPeanutsTitle(a, game.path);
             return;
         }
@@ -45,6 +47,11 @@ public final class EmulatorLauncher {
             a.grantUriPermission(emu.pkg, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Throwable ignored) {
         }
+
+        // Ativa o Companion (meia-esfera M) sobre o emulador com o nome do jogo atual
+        String cleanTitle = game.cleanName();
+        if (cleanTitle.isEmpty()) cleanTitle = game.title != null ? game.title : "";
+        OverlayService.showForGame(a, cleanTitle, spec != null ? spec.name : "");
 
         try {
             a.startOn(intent, a.myDisplayId());

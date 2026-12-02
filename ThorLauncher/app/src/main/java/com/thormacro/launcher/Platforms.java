@@ -214,8 +214,9 @@ public final class Platforms {
                             view("snes9xex", "Snes9x EX+", "com.explusalpha.Snes9xPlus", "com.imagine.BaseActivity")
                     }),
             new Spec("n64", "Nintendo 64", "N64", 14, "Nintendo - Nintendo 64",
-                    new String[]{"z64", "n64", "v64", "zip", "7z"}, new String[]{"n64", "nintendo64"},
+                    new String[]{"z64", "n64", "v64", "ndd", "d64", "zip", "7z"}, new String[]{"n64", "nintendo64"},
                     new EmuPreset[]{
+                            view("joey64", "Joey64", "com.joeysretro.joey64", "com.joeysretro.joey64.MainActivity"),
                             view("m64plus_pro", "M64Plus FZ Pro", "org.mupen64plusae.v3.fzurita.pro", "paulscode.android.mupen64plusae.SplashActivity"),
                             view("m64plus", "M64Plus FZ", "org.mupen64plusae.v3.fzurita", "paulscode.android.mupen64plusae.SplashActivity"),
                             view("m64plus_alpha", "M64Plus AE", "org.mupen64plusae.v3.alpha", "paulscode.android.mupen64plusae.SplashActivity"),
@@ -471,7 +472,7 @@ public final class Platforms {
         Bitmap cached = BADGE_CACHE.get(spec.id);
         if (cached != null && !cached.isRecycled()) return cached;
 
-        int w = 260, h = 260;
+        int w = 360, h = 360;
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bmp);
         int[] cols = aeroColors(spec.id);
@@ -480,15 +481,24 @@ public final class Platforms {
         float cy = h * 0.5f;
         float r = w * 0.5f - 3f;
 
-        // Orbe circular de vidro escuro levemente colorido com a cor do console (para destacar as cores do logo)
+        // Orbe circular Aero minimalista estilo PS5 com cores mais vivas e saturadas por console
+        int c0 = boostSaturation(cols[0], 1.24f);
+        int c1 = boostSaturation(cols[1], 1.20f);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        int tintedTop = blendColor(0xFF1A2946, cols[0], 0.30f);
-        int tintedMid = blendColor(0xFF0E182D, cols[1], 0.28f);
-        int tintedBot = blendColor(0xFF070D1A, cols[1], 0.18f);
-        p.setShader(new android.graphics.RadialGradient(cx - r * 0.30f, cy - r * 0.42f, r * 1.65f,
+        int tintedTop = blendColor(0xFF1A253C, c0, 0.48f);
+        int tintedMid = blendColor(0xFF0E172A, c1, 0.40f);
+        int tintedBot = blendColor(0xFF080E1C, c1, 0.28f);
+        p.setShader(new android.graphics.LinearGradient(cx - r * 0.4f, cy - r, cx + r * 0.4f, cy + r,
                 new int[]{tintedTop, tintedMid, tintedBot},
-                new float[]{0f, 0.58f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+                new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP));
         cv.drawCircle(cx, cy, r, p);
+
+        // Brilho radial interno suave da cor do console (realca a identidade cromatica do orbe)
+        Paint innerGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        innerGlow.setShader(new android.graphics.RadialGradient(cx, cy - r * 0.28f, r * 0.92f,
+                new int[]{(0x42 << 24) | (c0 & 0x00FFFFFF), 0x00000000},
+                new float[]{0f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy, r, innerGlow);
 
         // Desenha o logo oficial redesenhado (assets/logos/<id>.png) ou fallback vetorial
         android.graphics.Path clip = new android.graphics.Path();
@@ -506,30 +516,27 @@ public final class Platforms {
             android.graphics.RectF dst = new android.graphics.RectF(
                     cx - dw * 0.5f, cy - dh * 0.5f, cx + dw * 0.5f, cy + dh * 0.5f);
             Paint imgP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            int subtleTint = blendColor(0xFFFFFFFF, c0, 0.24f);
+            imgP.setColorFilter(new android.graphics.PorterDuffColorFilter(subtleTint, android.graphics.PorterDuff.Mode.SRC_ATOP));
             cv.drawBitmap(logo, null, dst, imgP);
             logo.recycle();
         } else {
             drawConsoleLogo(cv, spec, cx, cy, r);
         }
 
-        // Reflexo de vidro especular Frutiger Aero por cima do orbe
+        // Luz ambiente superior bem discreta (estetica PS5 minimalista, sem bolha exagerada)
         Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gloss.setShader(new android.graphics.LinearGradient(0, cy - r, 0, cy + 4f,
-                0x52FFFFFF, 0x04FFFFFF, android.graphics.Shader.TileMode.CLAMP));
-        android.graphics.RectF oval = new android.graphics.RectF(cx - r * 0.84f, cy - r * 1.00f, cx + r * 0.84f, cy - 4f);
-        cv.drawOval(oval, gloss);
-        // Brilho sutil rebatido na base da bolha
-        gloss.setShader(new android.graphics.RadialGradient(cx, cy + r * 1.06f, r * 0.80f,
-                new int[]{(cols[0] & 0x00FFFFFF) | 0x44000000, 0x00000000}, null, android.graphics.Shader.TileMode.CLAMP));
-        cv.drawCircle(cx, cy + r * 1.06f, r * 0.80f, gloss);
+        gloss.setShader(new android.graphics.LinearGradient(0, cy - r, 0, cy - r * 0.15f,
+                0x1AFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy, r, gloss);
         cv.restoreToCount(save);
 
-        // Aro fino de vidro luminoso
+        // Aro fino acetinado discreto
         Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         rim.setStyle(Paint.Style.STROKE);
-        rim.setStrokeWidth(3f);
-        rim.setColor(0x80FFFFFF);
-        cv.drawCircle(cx, cy, r - 1.5f, rim);
+        rim.setStrokeWidth(2.6f);
+        rim.setColor(0x3CFFFFFF);
+        cv.drawCircle(cx, cy, r - 1.2f, rim);
 
         BADGE_CACHE.put(spec.id, bmp);
         return bmp;
@@ -542,6 +549,14 @@ public final class Platforms {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private static int boostSaturation(int color, float factor) {
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(color, hsv);
+        hsv[1] = Math.min(1f, hsv[1] * factor);
+        hsv[2] = Math.min(1f, Math.max(hsv[2], 0.58f));
+        return android.graphics.Color.HSVToColor(android.graphics.Color.alpha(color), hsv);
     }
 
     private static int blendColor(int base, int tint, float ratio) {

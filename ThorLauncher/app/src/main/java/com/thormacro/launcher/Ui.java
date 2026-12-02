@@ -60,8 +60,11 @@ public final class Ui {
 
     public static Typeface font;
     public static Typeface fontBold;
+    public static volatile boolean animationsEnabled = true;
 
     public static void init(Context c) {
+        UiSound.init(c);
+        animationsEnabled = Prefs.getBool(c, Prefs.UI_ANIMATIONS, true);
         if (font != null) return;
         try {
             font = Typeface.create("sans-serif-medium", Typeface.NORMAL);
@@ -80,6 +83,19 @@ public final class Ui {
     /** Fundo escuro atmosferico difuso com pontos de cor sutis (PS5 / Aero). */
     public static Drawable ambientBg() {
         return new AmbientAeroDrawable();
+    }
+
+    /** Liga ou desliga as animacoes continuas (ondas, flutuacao de orbe, brilho giratorio do cursor). */
+    public static void setAnimationsEnabled(Context c, boolean enabled) {
+        animationsEnabled = enabled;
+        Prefs.putBool(c, Prefs.UI_ANIMATIONS, enabled);
+    }
+
+    /** Liga ou desliga as ondas animadas do fundo (estatico durante o mosaico para economizar recursos). */
+    public static void setAmbientWavesEnabled(Drawable d, boolean enabled) {
+        if (d instanceof AmbientAeroDrawable) {
+            ((AmbientAeroDrawable) d).setWavesEnabled(enabled);
+        }
     }
 
     /** Caixa moderna arredondada com acabamento de vidro translucido opcional. */
@@ -232,7 +248,12 @@ public final class Ui {
         t.setPadding(ph, pv, ph, pv);
         t.setFocusable(true);
         t.setClickable(true);
-        if (l != null) t.setOnClickListener(l);
+        if (l != null) {
+            t.setOnClickListener(v -> {
+                UiSound.select();
+                l.onClick(v);
+            });
+        }
         return t;
     }
 
@@ -278,6 +299,234 @@ public final class Ui {
         return t;
     }
 
+    /** Cabecalho limpo de categoria nas Configuracoes (estilo PS5 / iOS). */
+    public static TextView settingsHeader(Context c, String title) {
+        TextView t = text(c, title, 8.2f, 0xFF8CD8FF);
+        t.setTypeface(fontBold);
+        t.setLetterSpacing(0.10f);
+        t.setPadding(dp(c, 8), dp(c, 10), dp(c, 8), dp(c, 4));
+        return t;
+    }
+
+    /** Cartao de vidro translucido que agrupa as opcoes de uma categoria. */
+    public static LinearLayout settingsGroup(Context c) {
+        LinearLayout g = vbox(c);
+        g.setBackground(new GlassBoxDrawable(0x4212203B, 0x2AFFFFFF, dp(c, 1f), dp(c, 14), false, false));
+        g.setClipChildren(false);
+        g.setClipToPadding(false);
+        int ph = dp(c, 6);
+        int pv = dp(c, 4);
+        g.setPadding(ph, pv, ph, pv);
+        return g;
+    }
+
+    /** Divisor fino entre itens dentro de um settingsGroup. */
+    public static View settingsDivider(Context c) {
+        View d = new View(c);
+        d.setBackgroundColor(0x1EFFFFFF);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(c, 1f)));
+        lp.setMargins(dp(c, 10), dp(c, 2), dp(c, 10), dp(c, 2));
+        d.setLayoutParams(lp);
+        return d;
+    }
+
+    /** Linha clicavel com titulo, subtitulo opcional e chevron '>' (estilo iOS/Android). */
+    public static LinearLayout actionRow(Context c, String title, String subtitle, View.OnClickListener l) {
+        LinearLayout row = hbox(c);
+        row.setBackground(outerGlowOnlyBg(c, 10));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
+
+        LinearLayout texts = vbox(c);
+        TextView tvTitle = text(c, title, 9f, C0);
+        tvTitle.setTypeface(fontBold);
+        texts.addView(tvTitle, lp(MATCH, WRAP));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView tvSub = text(c, subtitle, 7.2f, C1);
+            texts.addView(tvSub, margins(lp(MATCH, WRAP), c, 0, 2, 0, 0));
+        }
+        row.addView(texts, lpw(1f));
+
+        TextView chev = text(c, "›", 13f, 0x9996B4D8);
+        row.addView(chev, margins(lp(WRAP, WRAP), c, 8, 0, 0, 0));
+
+        if (l != null) {
+            row.setOnClickListener(v -> {
+                UiSound.select();
+                l.onClick(v);
+            });
+        }
+        return row;
+    }
+
+    /** Linha de configuracao com chave deslizante (Switch estilo iOS/Android na estetica Aero). */
+    public static final class SwitchRow {
+        public final LinearLayout view;
+        public final TextView titleView;
+        public final TextView subtitleView;
+        private final AeroSwitchView sw;
+
+        SwitchRow(Context c, String title, String subtitle, Runnable onToggle) {
+            view = hbox(c);
+            view.setBackground(outerGlowOnlyBg(c, 10));
+            view.setFocusable(true);
+            view.setClickable(true);
+            view.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
+
+            LinearLayout texts = vbox(c);
+            titleView = text(c, title, 9f, C0);
+            titleView.setTypeface(fontBold);
+            texts.addView(titleView, lp(MATCH, WRAP));
+
+            subtitleView = text(c, subtitle != null ? subtitle : "", 7.2f, C1);
+            subtitleView.setSingleLine(true);
+            subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            subtitleView.setVisibility((subtitle != null && !subtitle.isEmpty()) ? View.VISIBLE : View.GONE);
+            texts.addView(subtitleView, margins(lp(MATCH, WRAP), c, 0, 2, 0, 0));
+            view.addView(texts, lpw(1f));
+
+            sw = new AeroSwitchView(c);
+            view.addView(sw, margins(new LinearLayout.LayoutParams(dp(c, 46), dp(c, 26)), c, 10, 0, 0, 0));
+
+            if (onToggle != null) {
+                view.setOnClickListener(v -> {
+                    UiSound.select();
+                    onToggle.run();
+                });
+            }
+        }
+
+        public void setChecked(boolean checked) {
+            sw.setChecked(checked, true);
+            view.setSelected(false);
+        }
+
+        public void setCheckedImmediate(boolean checked) {
+            sw.setChecked(checked, false);
+        }
+
+        public void setSubtitle(CharSequence sub) {
+            if (sub == null || sub.length() == 0) {
+                subtitleView.setVisibility(View.GONE);
+            } else {
+                subtitleView.setText(sub);
+                subtitleView.setVisibility(View.VISIBLE);
+            }
+        }
+
+        public void setOnLongClickListener(View.OnLongClickListener l) {
+            view.setOnLongClickListener(l);
+        }
+    }
+
+    public static SwitchRow switchRow(Context c, String title, String subtitle, Runnable onToggle) {
+        return new SwitchRow(c, title, subtitle, onToggle);
+    }
+
+    private static final class AeroSwitchView extends View {
+        private final Paint trackFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackGloss = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbShadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF trackRect = new RectF();
+        private final Path trackClip = new Path();
+        private Shader onGrad, glossGrad;
+        private boolean checked;
+        private float pos = 0f;
+        private android.animation.ValueAnimator anim;
+
+        AeroSwitchView(Context c) {
+            super(c);
+            trackFill.setStyle(Paint.Style.FILL);
+            trackGloss.setStyle(Paint.Style.FILL);
+            trackStroke.setStyle(Paint.Style.STROKE);
+            trackStroke.setStrokeWidth(Math.max(1.2f, dp(c, 1f)));
+            thumbPaint.setStyle(Paint.Style.FILL);
+            thumbShadow.setStyle(Paint.Style.FILL);
+            thumbShadow.setColor(0x40000000);
+        }
+
+        void setChecked(boolean next, boolean animate) {
+            if (checked == next && (anim == null || !anim.isRunning())) return;
+            checked = next;
+            float target = next ? 1f : 0f;
+            if (anim != null) anim.cancel();
+            if (animate && animationsEnabled && isAttachedToWindow()) {
+                anim = android.animation.ValueAnimator.ofFloat(pos, target);
+                anim.setDuration(160L);
+                anim.setInterpolator(new android.view.animation.DecelerateInterpolator(2f));
+                anim.addUpdateListener(a -> {
+                    pos = (float) a.getAnimatedValue();
+                    invalidate();
+                });
+                anim.start();
+            } else {
+                pos = target;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            float pad = trackStroke.getStrokeWidth();
+            trackRect.set(pad, pad, w - pad, h - pad);
+            float r = trackRect.height() * 0.5f;
+            trackClip.reset();
+            trackClip.addRoundRect(trackRect, r, r, Path.Direction.CW);
+            onGrad = new LinearGradient(0, trackRect.top, 0, trackRect.bottom,
+                    AERO_BLUE_TOP, AERO_BLUE_BOT, Shader.TileMode.CLAMP);
+            glossGrad = new LinearGradient(0, trackRect.top, 0, trackRect.top + trackRect.height() * 0.52f,
+                    0x44FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float r = trackRect.height() * 0.5f;
+            // Base desligada
+            trackFill.setShader(null);
+            trackFill.setColor(0x52111D36);
+            canvas.drawRoundRect(trackRect, r, r, trackFill);
+
+            // Overlay ligada com alpha proporcional a pos (transicao suave)
+            if (pos > 0.01f && onGrad != null) {
+                trackFill.setShader(onGrad);
+                trackFill.setAlpha(Math.round(pos * 255));
+                canvas.drawRoundRect(trackRect, r, r, trackFill);
+                trackFill.setShader(null);
+                trackFill.setAlpha(255);
+            }
+
+            // Brilho superior Aero dentro da trilha
+            if (glossGrad != null) {
+                int save = canvas.save();
+                canvas.clipPath(trackClip);
+                trackGloss.setShader(glossGrad);
+                canvas.drawRect(trackRect.left, trackRect.top, trackRect.right,
+                        trackRect.top + trackRect.height() * 0.52f, trackGloss);
+                canvas.restoreToCount(save);
+            }
+
+            // Borda da trilha
+            trackStroke.setColor(pos > 0.5f ? 0x889EE8FF : 0x3CFFFFFF);
+            canvas.drawRoundRect(trackRect, r, r, trackStroke);
+
+            // Bolinha (thumb) deslizante
+            float margin = trackRect.height() * 0.14f;
+            float thumbR = (trackRect.height() * 0.5f) - margin;
+            float leftCx = trackRect.left + margin + thumbR;
+            float rightCx = trackRect.right - margin - thumbR;
+            float cx = leftCx + (rightCx - leftCx) * pos;
+            float cy = trackRect.centerY();
+
+            canvas.drawCircle(cx, cy + 1.5f, thumbR, thumbShadow);
+            thumbPaint.setColor(pos > 0.5f ? 0xFFFFFFFF : 0xFFD4E2F4);
+            canvas.drawCircle(cx, cy, thumbR, thumbPaint);
+        }
+    }
+
     public static final int ICON_HOME = 0;
     public static final int ICON_CARTRIDGE = 0; // alias
     public static final int ICON_TASKS = 1;
@@ -299,10 +548,152 @@ public final class Ui {
         return iv;
     }
 
+    /** Botao vetorial L / R estilo ombro (bumper) na estetica vidro Aero do frontend. */
+    public static View shoulderButton(Context c, String label, boolean isRight, View.OnClickListener l) {
+        ShoulderButtonView v = new ShoulderButtonView(c, label, isRight);
+        v.setFocusable(false);
+        v.setFocusableInTouchMode(false);
+        v.setClickable(true);
+        if (l != null) v.setOnClickListener(l);
+        return v;
+    }
+
+    private static final class ShoulderButtonView extends View {
+        private final String label;
+        private final boolean isRight;
+        private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glossP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokeP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path shape = new Path();
+        private final RectF rect = new RectF();
+        private final float[] radii = new float[8];
+
+        ShoulderButtonView(Context c, String label, boolean isRight) {
+            super(c);
+            this.label = label;
+            this.isRight = isRight;
+            fillP.setStyle(Paint.Style.FILL);
+            glossP.setStyle(Paint.Style.FILL);
+            strokeP.setStyle(Paint.Style.STROKE);
+            strokeP.setStrokeWidth(Math.max(1.2f, dp(c, 1.1f)));
+            strokeP.setColor(0x55A8E4FF);
+            textP.setColor(0xE6F4FAFF);
+            textP.setTypeface(fontBold != null ? fontBold : Typeface.DEFAULT_BOLD);
+            textP.setTextAlign(Paint.Align.CENTER);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            float pad = strokeP.getStrokeWidth();
+            rect.set(pad, pad, w - pad, h - pad);
+            float bigR = h * 0.52f;
+            float smallR = h * 0.24f;
+            // L tem curva de ombro maior no topo-esquerdo; R no topo-direito
+            if (!isRight) {
+                radii[0] = bigR;   radii[1] = bigR;     // top-left
+                radii[2] = smallR; radii[3] = smallR;   // top-right
+                radii[4] = smallR; radii[5] = smallR;   // bottom-right
+                radii[6] = smallR; radii[7] = smallR;   // bottom-left
+            } else {
+                radii[0] = smallR; radii[1] = smallR;   // top-left
+                radii[2] = bigR;   radii[3] = bigR;     // top-right
+                radii[4] = smallR; radii[5] = smallR;   // bottom-right
+                radii[6] = smallR; radii[7] = smallR;   // bottom-left
+            }
+            shape.reset();
+            shape.addRoundRect(rect, radii, Path.Direction.CW);
+            fillP.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                    0x581E345C, 0x440D1A33, Shader.TileMode.CLAMP));
+            glossP.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * 0.55f,
+                    0x30FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            textP.setTextSize(h * 0.52f);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            canvas.drawPath(shape, fillP);
+            int save = canvas.save();
+            canvas.clipPath(shape);
+            canvas.drawRect(rect.left, rect.top, rect.right, rect.top + rect.height() * 0.55f, glossP);
+            canvas.restoreToCount(save);
+            canvas.drawPath(shape, strokeP);
+            Paint.FontMetrics fm = textP.getFontMetrics();
+            float cy = rect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+            canvas.drawText(label, rect.centerX(), cy, textP);
+        }
+    }
+
     public static void toast(Context c, CharSequence s) {
         try {
             Toast.makeText(c, s, Toast.LENGTH_SHORT).show();
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Envolve um RecyclerView/mosaico aplicando mascara real de transparencia (DST_OUT) nas bordas
+     * superior e inferior — dissolve suavemente as capas atras dos docks sem pintar sombreado escuro!
+     */
+    public static android.widget.FrameLayout fadingEdgesWrap(Context c, View child, int topFadeDp, int bottomFadeDp) {
+        FadingEdgeLayout wrap = new FadingEdgeLayout(c, dp(c, topFadeDp), dp(c, bottomFadeDp));
+        wrap.addView(child, new android.widget.FrameLayout.LayoutParams(MATCH, MATCH));
+        return wrap;
+    }
+
+    private static final class FadingEdgeLayout extends android.widget.FrameLayout {
+        private final int topPx, botPx;
+        private final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Shader topShader, botShader;
+        private int lastH;
+
+        FadingEdgeLayout(Context c, int topPx, int botPx) {
+            super(c);
+            this.topPx = topPx;
+            this.botPx = botPx;
+            setClipChildren(false);
+            setWillNotDraw(false);
+            maskPaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            lastH = h;
+            if (topPx > 0) {
+                topShader = new LinearGradient(0, 0, 0, topPx,
+                        new int[]{0xFF000000, 0xCC000000, 0x00000000},
+                        new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP);
+            }
+            if (botPx > 0 && h > botPx) {
+                botShader = new LinearGradient(0, h - botPx, 0, h,
+                        new int[]{0x00000000, 0xCC000000, 0xFF000000},
+                        new float[]{0f, 0.58f, 1f}, Shader.TileMode.CLAMP);
+            }
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) {
+                super.dispatchDraw(canvas);
+                return;
+            }
+            if (h != lastH) onSizeChanged(w, h, w, lastH);
+            int save = canvas.saveLayer(0, 0, w, h, null);
+            super.dispatchDraw(canvas);
+            if (topShader != null) {
+                maskPaint.setShader(topShader);
+                canvas.drawRect(0, 0, w, topPx, maskPaint);
+            }
+            if (botShader != null) {
+                maskPaint.setShader(botShader);
+                canvas.drawRect(0, h - botPx, w, h, maskPaint);
+            }
+            maskPaint.setShader(null);
+            canvas.restoreToCount(save);
         }
     }
 
@@ -318,12 +709,20 @@ public final class Ui {
         private Shader blob1, blob2, blob3;
         private Shader waveGrad0, waveGrad1, waveGrad2;
         private int lastW, lastH;
+        private boolean wavesEnabled = true;
         private final Runnable tick = this::invalidateSelf;
 
         AmbientAeroDrawable() {
             waveFill.setStyle(Paint.Style.FILL);
             waveCrest.setStyle(Paint.Style.STROKE);
             waveCrest.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        void setWavesEnabled(boolean enabled) {
+            if (this.wavesEnabled == enabled) return;
+            this.wavesEnabled = enabled;
+            if (!enabled) unscheduleSelf(tick);
+            invalidateSelf();
         }
 
         @Override
@@ -361,7 +760,7 @@ public final class Ui {
         @Override
         public boolean setVisible(boolean visible, boolean restart) {
             boolean changed = super.setVisible(visible, restart);
-            if (!visible) unscheduleSelf(tick);
+            if (!visible || !wavesEnabled) unscheduleSelf(tick);
             else invalidateSelf();
             return changed;
         }
@@ -369,9 +768,10 @@ public final class Ui {
         private void drawWaveRibbon(Canvas cv, float w, float h, float baseY, float amp1, float amp2,
                                     float freq1, float freq2, float phase1, float phase2,
                                     float thickness, Shader fillShader, int crestColor, float crestW) {
+            boolean drawCrest = crestW > 0f && Color.alpha(crestColor) > 0;
             fillPath.reset();
-            crestPath.reset();
-            int steps = 28;
+            if (drawCrest) crestPath.reset();
+            int steps = 18;
             float dx = w / steps;
             for (int i = 0; i <= steps; i++) {
                 float x = i * dx;
@@ -381,10 +781,10 @@ public final class Ui {
                         + (float) Math.sin(nx * freq2 + phase2) * amp2;
                 if (i == 0) {
                     fillPath.moveTo(x, y);
-                    crestPath.moveTo(x, y);
+                    if (drawCrest) crestPath.moveTo(x, y);
                 } else {
                     fillPath.lineTo(x, y);
-                    crestPath.lineTo(x, y);
+                    if (drawCrest) crestPath.lineTo(x, y);
                 }
             }
             // Volta pela borda inferior da fita (seda flutuante estilo XMB)
@@ -402,9 +802,11 @@ public final class Ui {
             cv.drawPath(fillPath, waveFill);
             waveFill.setShader(null);
 
-            waveCrest.setColor(crestColor);
-            waveCrest.setStrokeWidth(crestW);
-            cv.drawPath(crestPath, waveCrest);
+            if (drawCrest) {
+                waveCrest.setColor(crestColor);
+                waveCrest.setStrokeWidth(crestW);
+                cv.drawPath(crestPath, waveCrest);
+            }
         }
 
         @Override
@@ -428,27 +830,23 @@ public final class Ui {
             }
             paint.setShader(null);
 
-            if (lastW > 0 && lastH > 0) {
+            if (wavesEnabled && lastW > 0 && lastH > 0) {
                 long now = SystemClock.uptimeMillis();
-                float t = now * 0.00055f; // movimento fluido e relaxante estilo XMB
+                float t = now * 0.00055f; // movimento fluido e relaxante estilo XMB (2 ondas otimizadas)
                 float w = lastW;
                 float h = lastH;
 
-                drawWaveRibbon(canvas, w, h, h * 0.46f, h * 0.085f, h * 0.038f,
+                drawWaveRibbon(canvas, w, h, h * 0.48f, h * 0.085f, h * 0.038f,
                         4.2f, 7.6f, t * 1.00f, -t * 0.72f,
-                        h * 0.24f, waveGrad1, 0x30C4B5FD, 2.0f);
+                        h * 0.24f, waveGrad1, 0, 0f);
 
-                drawWaveRibbon(canvas, w, h, h * 0.54f, h * 0.095f, h * 0.042f,
+                drawWaveRibbon(canvas, w, h, h * 0.56f, h * 0.095f, h * 0.042f,
                         3.6f, 6.8f, -t * 0.85f + 1.4f, t * 0.65f,
                         h * 0.22f, waveGrad0, 0x48B8F2FF, 2.4f);
 
-                drawWaveRibbon(canvas, w, h, h * 0.62f, h * 0.070f, h * 0.032f,
-                        4.8f, 8.2f, t * 1.18f + 2.8f, -t * 0.88f,
-                        h * 0.18f, waveGrad2, 0x3A7CEEFF, 1.8f);
-
                 if (isVisible()) {
                     unscheduleSelf(tick);
-                    scheduleSelf(tick, now + 24L);
+                    scheduleSelf(tick, now + 33L);
                 }
             }
         }
@@ -631,7 +1029,7 @@ public final class Ui {
         @Override
         public void draw(Canvas canvas) {
             long now = SystemClock.uptimeMillis();
-            float angle = ((now % PERIOD_MS) / (float) PERIOD_MS) * 360f;
+            float angle = animationsEnabled ? (((now % PERIOD_MS) / (float) PERIOD_MS) * 360f) : 45f;
             float cx = inner.centerX();
             float cy = inner.centerY();
 
@@ -675,9 +1073,11 @@ public final class Ui {
                 rimPaint.setShader(null);
             }
 
-            if (isVisible()) {
+            if (animationsEnabled && isVisible()) {
                 unscheduleSelf(tick);
                 scheduleSelf(tick, now + 16L);
+            } else {
+                unscheduleSelf(tick);
             }
         }
 
@@ -863,6 +1263,10 @@ public final class Ui {
         Dialog d = new Dialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setContentView(content);
+        content.getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> {
+            if (oldF != null && newF != null && newF != oldF) UiSound.move();
+        });
+        d.setOnCancelListener(di -> UiSound.back());
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));

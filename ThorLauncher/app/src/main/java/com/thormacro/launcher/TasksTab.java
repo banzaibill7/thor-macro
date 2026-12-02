@@ -109,7 +109,10 @@ final class TasksTab implements LauncherActivity.Tab {
         body.setBackground(Ui.cardBg(a));
         body.setFocusable(true);
         body.setClickable(true);
-        body.setOnClickListener(v -> go(t, bottom));
+        body.setOnClickListener(v -> {
+            UiSound.select();
+            go(t, bottom);
+        });
         int p = Ui.dp(a, 10);
         body.setPadding(p, p, p, p);
 

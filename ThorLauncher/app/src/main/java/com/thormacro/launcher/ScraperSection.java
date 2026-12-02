@@ -49,12 +49,16 @@ final class ScraperSection {
     ScraperSection(LauncherActivity a, LinearLayout col) {
         this.a = a;
 
-        TextView head = Ui.section(a, "SCRAPER (STEAMGRIDDB)");
+        TextView head = Ui.settingsHeader(a, "SCRAPER (STEAMGRIDDB)");
         anchor = head;
-        col.addView(head, full(12));
+        col.addView(head, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        loginStatus = Ui.text(a, "", 8, Ui.C0);
-        col.addView(loginStatus, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 8, 4, 6));
+        LinearLayout card = Ui.settingsGroup(a);
+        int innerPad = Ui.dp(a, 8);
+        card.setPadding(innerPad, Ui.dp(a, 8), innerPad, Ui.dp(a, 8));
+
+        loginStatus = Ui.text(a, "", 8, Ui.C1);
+        card.addView(loginStatus, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 0, 4, 6));
 
         keyEd = new EditText(a);
         keyEd.setHint("Cole sua API Key (steamgriddb.com)");
@@ -64,10 +68,10 @@ final class ScraperSection {
         keyEd.setTextColor(Ui.C0);
         keyEd.setHintTextColor(Ui.C1);
         keyEd.setTextSize(11);
-        keyEd.setBackground(Ui.box(a, Ui.C3, Ui.C0, 2));
+        keyEd.setBackground(Ui.box(a, Ui.C3, Ui.C0, 1));
         int p = Ui.dp(a, 8);
         keyEd.setPadding(p, p, p, p);
-        col.addView(keyEd, full(2));
+        card.addView(keyEd, full(2));
 
         LinearLayout keyBtns = Ui.hbox(a);
         TextView openSite = Ui.button(a, "PEGAR API KEY", v -> a.openNewTask(
@@ -77,15 +81,18 @@ final class ScraperSection {
         testBtn.setTextSize(8);
         keyBtns.addView(openSite, Ui.margins(Ui.lpw(1), a, 3));
         keyBtns.addView(testBtn, Ui.margins(Ui.lpw(1), a, 3));
-        col.addView(keyBtns, Ui.lp(Ui.MATCH, Ui.WRAP));
+        card.addView(keyBtns, Ui.lp(Ui.MATCH, Ui.WRAP));
 
         // Sub-secao habilitada somente apos chave VERIFICADA
         systemsBox = Ui.vbox(a);
-        systemsBox.addView(Ui.section(a, "SISTEMAS PARA SCRAPING"), full(8));
+        systemsBox.addView(Ui.settingsDivider(a));
+        TextView sysLabel = Ui.text(a, "Sistemas para scraping", 8.5f, Ui.C0);
+        sysLabel.setTypeface(Ui.fontBold);
+        systemsBox.addView(sysLabel, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 6, 4, 4));
 
         toggleAllBtn = Ui.button(a, "DESMARCAR TODOS", v -> toggleAll());
         toggleAllBtn.setTextSize(8);
-        systemsBox.addView(toggleAllBtn, full(4));
+        systemsBox.addView(toggleAllBtn, full(2));
 
         systemsList = Ui.vbox(a);
         systemsBox.addView(systemsList, Ui.lp(Ui.MATCH, Ui.WRAP));
@@ -108,9 +115,10 @@ final class ScraperSection {
         systemsBox.addView(progressBar, Ui.margins(new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(a, 28)), a, 3, 6, 3, 2));
         systemsBox.addView(progressTxt, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 2, 4, 4));
 
-        systemsBox.addView(Ui.button(a, "DELETAR TODAS AS CAPAS", v -> confirmDeleteAll()), full(6));
+        systemsBox.addView(Ui.button(a, "DELETAR TODAS AS CAPAS", v -> confirmDeleteAll()), full(4));
 
-        col.addView(systemsBox, Ui.lp(Ui.MATCH, Ui.WRAP));
+        card.addView(systemsBox, Ui.lp(Ui.MATCH, Ui.WRAP));
+        col.addView(card, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
     }
 
     View anchor() {

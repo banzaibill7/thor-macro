@@ -41,8 +41,11 @@ final class AppsTab implements LauncherActivity.Tab {
     private static final int MODE_COUNT = 3;
 
     private final LauncherActivity a;
-    private final LinearLayout root;
+    private final FrameLayout root;
     private final DotView[] modeDots = new DotView[MODE_COUNT];
+    private LinearLayout hudGameLeft, hudGameRight;
+    private TextView hudGameTitle, hudGameEmu;
+    private boolean hudInsidePlatform;
 
     // Sub-aba PLATAFORMAS (Frontend de emulacao)
     private final PlatformsView platformsView;
@@ -64,50 +67,40 @@ final class AppsTab implements LauncherActivity.Tab {
 
     AppsTab(LauncherActivity a) {
         this.a = a;
-        root = Ui.vbox(a);
-
-        // Mini dock superior: 3 bolinhas semi-transparentes (bloqueadas para D-pad: LT/RT ou toque)
-        LinearLayout subTabs = Ui.hbox(a);
-        subTabs.setGravity(Gravity.CENTER);
-        subTabs.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        subTabs.setPadding(0, Ui.dp(a, 2), 0, Ui.dp(a, 4));
-        for (int i = 0; i < MODE_COUNT; i++) {
-            final int idx = i;
-            DotView dot = new DotView(a);
-            dot.setOnClickListener(v -> setMode(idx));
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(a, 22), Ui.dp(a, 18));
-            dlp.setMargins(Ui.dp(a, 3), 0, Ui.dp(a, 3), 0);
-            subTabs.addView(dot, dlp);
-            modeDots[i] = dot;
-        }
-        root.addView(subTabs, Ui.lp(Ui.MATCH, Ui.WRAP));
+        root = new FrameLayout(a);
+        root.setClipChildren(false);
 
         FrameLayout holder = new FrameLayout(a);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
-        root.addView(holder, hlp);
+        holder.setClipChildren(false);
+        root.addView(holder, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         // ---------------- PLATAFORMAS (Frontend) ----------------
-        platformsView = new PlatformsView(a);
+        platformsView = new PlatformsView(a, (inside, title, emu) -> {
+            hudInsidePlatform = inside;
+            hudGameTitle.setText(title != null ? title : "");
+            hudGameEmu.setText(emu != null ? emu : "");
+            syncTopHud();
+        });
         holder.addView(platformsView.view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         // ---------------- JOGOS ANDROID (Grid compacto NSO/PS5) ----------------
         gamesPane = new FrameLayout(a);
-        int widthDp = Math.round(a.getResources().getDisplayMetrics().widthPixels
-                / a.getResources().getDisplayMetrics().density);
+        int widthPx = a.getResources().getDisplayMetrics().widthPixels;
+        int widthDp = Math.round(widthPx / a.getResources().getDisplayMetrics().density);
         int gameCols = Math.max(4, Math.min(6, widthDp / 96));
 
         gamesGrid = new RecyclerView(a);
         gamesGrid.setLayoutManager(new GridLayoutManager(a, gameCols));
         gamesGrid.setAdapter(gamesAdapter);
         int ggp = Ui.dp(a, 8);
-        gamesGrid.setPadding(ggp, ggp, ggp, ggp);
+        gamesGrid.setPadding(ggp, Ui.dp(a, 34), ggp, Ui.dp(a, 46));
         gamesGrid.setClipToPadding(false);
         gamesGrid.setClipChildren(false);
         gamesGrid.setOverScrollMode(View.OVER_SCROLL_NEVER);
         gamesGrid.setItemAnimator(null);
         gamesGrid.setHasFixedSize(true);
         gamesGrid.setItemViewCacheSize(24);
-        gamesPane.addView(gamesGrid, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        gamesPane.addView(Ui.fadingEdgesWrap(a, gamesGrid, 46, 54), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         emptyBox = Ui.vbox(a);
         emptyBox.setGravity(Gravity.CENTER);
@@ -128,7 +121,7 @@ final class AppsTab implements LauncherActivity.Tab {
         grid.setLayoutManager(new GridLayoutManager(a, cols));
         grid.setAdapter(gridAdapter);
         int gp = Ui.dp(a, 8);
-        grid.setPadding(gp, gp, gp, gp);
+        grid.setPadding(gp, Ui.dp(a, 34), gp, Ui.dp(a, 46));
         grid.setClipToPadding(false);
         grid.setClipChildren(false);
         grid.setBackground(null);
@@ -136,10 +129,70 @@ final class AppsTab implements LauncherActivity.Tab {
         grid.setItemAnimator(null);
         grid.setHasFixedSize(true);
         grid.setItemViewCacheSize(24);
-        holder.addView(grid, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        holder.addView(Ui.fadingEdgesWrap(a, grid, 46, 54), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+
+        // ---------------- Barra superior flutuante: [ < Jogo ]  [ • • • ]  [ CPU Emulador ] ----------------
+        FrameLayout topHud = new FrameLayout(a);
+        topHud.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        topHud.setElevation(Ui.dp(a, 18));
+        topHud.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), Ui.dp(a, 6));
+        topHud.setBackground(null);
+
+        int sideMaxW = Math.round(widthPx * 0.36f);
+
+        // Canto esquerdo: < + Nome do jogo (na mesma altura das 3 bolinhas)
+        hudGameLeft = Ui.hbox(a);
+        hudGameLeft.setVisibility(View.GONE);
+        hudGameLeft.setClickable(true);
+        hudGameLeft.setOnClickListener(v -> {
+            if (platformsView.onBack()) UiSound.back();
+        });
+        TextView backArrow = Ui.text(a, "< ", 9.5f, Ui.C0);
+        hudGameTitle = Ui.text(a, "", 9f, Ui.C0);
+        hudGameTitle.setTypeface(Ui.fontBold);
+        hudGameTitle.setSingleLine(true);
+        hudGameTitle.setEllipsize(TextUtils.TruncateAt.END);
+        hudGameLeft.addView(backArrow, Ui.lp(Ui.WRAP, Ui.WRAP));
+        hudGameLeft.addView(hudGameTitle, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
+        topHud.addView(hudGameLeft, new FrameLayout.LayoutParams(sideMaxW, Ui.WRAP, Gravity.START | Gravity.CENTER_VERTICAL));
+
+        // Centro: 3 bolinhas semi-transparentes (bloqueadas para D-pad: LT/RT ou toque)
+        LinearLayout subTabs = Ui.hbox(a);
+        subTabs.setGravity(Gravity.CENTER);
+        for (int i = 0; i < MODE_COUNT; i++) {
+            final int idx = i;
+            DotView dot = new DotView(a);
+            dot.setOnClickListener(v -> setMode(idx));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(a, 22), Ui.dp(a, 18));
+            dlp.setMargins(Ui.dp(a, 3), 0, Ui.dp(a, 3), 0);
+            subTabs.addView(dot, dlp);
+            modeDots[i] = dot;
+        }
+        topHud.addView(subTabs, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
+
+        // Canto direito: icone de chip CPU + nome do emulador/core selecionado
+        hudGameRight = Ui.hbox(a);
+        hudGameRight.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        hudGameRight.setVisibility(View.GONE);
+        PlatformsView.ChipIconView chip = new PlatformsView.ChipIconView(a);
+        hudGameEmu = Ui.text(a, "", 7.5f, 0xFF8CD8FF);
+        hudGameEmu.setSingleLine(true);
+        hudGameEmu.setEllipsize(TextUtils.TruncateAt.END);
+        hudGameRight.addView(chip, Ui.margins(new LinearLayout.LayoutParams(Ui.dp(a, 15), Ui.dp(a, 15)), a, 0, 0, 4, 0));
+        hudGameRight.addView(hudGameEmu, Ui.lp(Ui.WRAP, Ui.WRAP));
+        topHud.addView(hudGameRight, new FrameLayout.LayoutParams(sideMaxW, Ui.WRAP, Gravity.END | Gravity.CENTER_VERTICAL));
+
+        root.addView(topHud, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.TOP));
 
         setMode(MODE_PLATFORMS);
         reload();
+    }
+
+    private void syncTopHud() {
+        int vis = (mode == MODE_PLATFORMS && hudInsidePlatform) ? View.VISIBLE : View.GONE;
+        hudGameLeft.setVisibility(vis);
+        hudGameRight.setVisibility(vis);
+        a.syncBackgroundWaves();
     }
 
     @Override
@@ -149,11 +202,13 @@ final class AppsTab implements LauncherActivity.Tab {
 
     @Override
     public void onShow() {
+        platformsView.setCarouselVisible(mode == MODE_PLATFORMS);
         focusActiveContent();
     }
 
     @Override
     public void onHide() {
+        platformsView.setCarouselVisible(false);
     }
 
     boolean onBack() {
@@ -166,6 +221,10 @@ final class AppsTab implements LauncherActivity.Tab {
 
     void showDefault() {
         setMode(MODE_PLATFORMS);
+    }
+
+    void syncAnimations() {
+        platformsView.syncAnimations();
     }
 
     boolean isInsidePlatform() {
@@ -193,13 +252,16 @@ final class AppsTab implements LauncherActivity.Tab {
     }
 
     private void setMode(int m) {
+        if (mode != m) UiSound.tab();
         mode = m;
         for (int i = 0; i < MODE_COUNT; i++) {
             modeDots[i].setActive(i == m);
         }
         platformsView.view().setVisibility(m == MODE_PLATFORMS ? View.VISIBLE : View.GONE);
+        platformsView.setCarouselVisible(m == MODE_PLATFORMS);
         gamesPane.setVisibility(m == MODE_GAMES ? View.VISIBLE : View.GONE);
         grid.setVisibility(m == MODE_APPS ? View.VISIBLE : View.GONE);
+        syncTopHud();
         if (m == MODE_GAMES) syncGamesState();
         focusActiveContent();
     }
@@ -438,7 +500,12 @@ final class AppsTab implements LauncherActivity.Tab {
             });
             h.itemView.setOnClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
-                if (p != RecyclerView.NO_POSITION) a.launchApp(androidGames.get(p).cn);
+                if (p != RecyclerView.NO_POSITION) {
+                    UiSound.select();
+                    Apps.Entry ge = androidGames.get(p);
+                    OverlayService.showForGame(a, ge.label, "Android");
+                    a.launchApp(ge.cn);
+                }
             });
             h.itemView.setOnLongClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
@@ -527,7 +594,10 @@ final class AppsTab implements LauncherActivity.Tab {
             });
             h.itemView.setOnClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
-                if (p != RecyclerView.NO_POSITION) a.launchApp(otherApps.get(p).cn);
+                if (p != RecyclerView.NO_POSITION) {
+                    UiSound.select();
+                    a.launchApp(otherApps.get(p).cn);
+                }
             });
             h.itemView.setOnLongClickListener(v -> {
                 int p = h.getBindingAdapterPosition();

@@ -2,7 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
-def runNumber = Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+def runNumber = Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+def appVersionCode = 110 + runNumber
+def appVersionName = System.getenv("APP_VERSION_NAME") ?: (runNumber > 0 ? "1.1." + runNumber : "1.1.0")
 def keystoreFile = rootProject.file('keystore/thor.jks')
 
 android {
@@ -13,8 +15,8 @@ android {
         applicationId 'com.thormacro.launcher'
         minSdk 30
         targetSdk 33
-        versionCode runNumber
-        versionName "1.0." + runNumber
+        versionCode appVersionCode
+        versionName appVersionName
     }
 
     signingConfigs {
@@ -51,4 +53,8 @@ dependencies {
     implementation 'dev.rikka.shizuku:provider:13.1.5'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:4.3'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'
+    implementation 'com.google.mlkit:translate:17.0.3'
+    implementation 'com.google.mlkit:language-id:17.0.6'
 }

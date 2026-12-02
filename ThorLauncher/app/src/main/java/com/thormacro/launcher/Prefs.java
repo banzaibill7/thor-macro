@@ -9,6 +9,8 @@ import java.util.Set;
 public final class Prefs {
     public static final String OVERLAY = "overlay";
     public static final String AUTOMOVE = "automove";
+    public static final String UI_SOUNDS = "ui_sounds";
+    public static final String UI_ANIMATIONS = "ui_animations";
     public static final String BRIGHT_KEY = "bright_key";
     public static final String BOTTOM_DISPLAY = "bottom_display";
 

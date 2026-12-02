@@ -191,20 +191,62 @@ public final class Scraper {
         }
     }
 
-    /** Lista as capas disponiveis (verticais primeiro) do jogo no SteamGridDB. */
-    public static GridChoices listGridOptions(Context c, RomStore.Game game) {
+    /** Um jogo retornado pela busca manual no SteamGridDB. */
+    public static final class GameMatch {
+        public final int id;
+        public final String name;
+        public final String year;
+
+        GameMatch(int id, String name, String year) {
+            this.id = id;
+            this.name = name;
+            this.year = year;
+        }
+    }
+
+    /** Busca jogos no SteamGridDB pelo nome digitado pelo usuario. */
+    public static List<GameMatch> searchGames(Context c, String query) {
+        List<GameMatch> out = new ArrayList<>();
+        String key = Prefs.getString(c, PREF_SGDB_KEY, "").trim();
+        if (key.isEmpty() || query == null || query.trim().isEmpty()) return out;
+        try {
+            String url = BASE + "/search/autocomplete/" + encPath(query.trim());
+            HttpResp r = apiGet(url, key, 12000);
+            if (r.code != 200 || r.body == null) return out;
+            JSONObject root = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+            if (!root.optBoolean("success", false)) return out;
+            JSONArray data = root.optJSONArray("data");
+            if (data == null) return out;
+            int limit = Math.min(25, data.length());
+            for (int i = 0; i < limit; i++) {
+                JSONObject item = data.optJSONObject(i);
+                if (item == null) continue;
+                int id = item.optInt("id", -1);
+                String name = item.optString("name", "").trim();
+                if (id <= 0 || name.isEmpty()) continue;
+                String yr = "";
+                long rel = item.optLong("release_date", 0L);
+                if (rel > 0) {
+                    Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+                    cal.setTimeInMillis(rel * 1000L);
+                    int y = cal.get(Calendar.YEAR);
+                    if (y >= 1970 && y <= 2035) yr = String.valueOf(y);
+                }
+                out.add(new GameMatch(id, name, yr));
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    /** Lista as capas disponiveis (verticais primeiro) de um gameId especifico no SteamGridDB. */
+    public static GridChoices listGridOptionsById(Context c, int gameId, String gameName) {
         List<GridOption> out = new ArrayList<>();
         String key = Prefs.getString(c, PREF_SGDB_KEY, "").trim();
         if (key.isEmpty()) return new GridChoices("", -1, out, "Configure sua API Key do SteamGridDB em Ajustes");
+        String name = gameName != null ? gameName : "";
+        if (gameId <= 0) return new GridChoices(name, -1, out, "ID invalido");
         try {
-            String query = game.cleanName();
-            if (query.isEmpty()) return new GridChoices("", -1, out, "Nome vazio");
-            JSONObject match = searchGame(query, key);
-            if (match == null) return new GridChoices("", -1, out, "Jogo nao encontrado");
-            int gameId = match.optInt("id", -1);
-            String name = match.optString("name", query);
-            if (gameId <= 0) return new GridChoices(name, -1, out, "ID invalido");
-
             HttpResp r = apiGet(BASE + "/grids/game/" + gameId + "?types=static&nsfw=false&humor=any", key, 15000);
             if (r.code != 200 || r.body == null) return new GridChoices(name, gameId, out, "HTTP " + r.code);
             JSONObject root = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
@@ -229,6 +271,24 @@ public final class Scraper {
             out.addAll(other);
             if (out.size() > 48) out = new ArrayList<>(out.subList(0, 48));
             return new GridChoices(name, gameId, out, out.isEmpty() ? "Sem capas" : "");
+        } catch (Throwable t) {
+            return new GridChoices(name, gameId, out, t.getMessage() != null ? t.getMessage() : "Erro");
+        }
+    }
+
+    /** Lista as capas disponiveis (verticais primeiro) do jogo no SteamGridDB. */
+    public static GridChoices listGridOptions(Context c, RomStore.Game game) {
+        List<GridOption> out = new ArrayList<>();
+        String key = Prefs.getString(c, PREF_SGDB_KEY, "").trim();
+        if (key.isEmpty()) return new GridChoices("", -1, out, "Configure sua API Key do SteamGridDB em Ajustes");
+        try {
+            String query = game.cleanName();
+            if (query.isEmpty()) return new GridChoices("", -1, out, "Nome vazio");
+            JSONObject match = searchGame(query, key);
+            if (match == null) return new GridChoices("", -1, out, "Jogo nao encontrado");
+            int gameId = match.optInt("id", -1);
+            String name = match.optString("name", query);
+            return listGridOptionsById(c, gameId, name);
         } catch (Throwable t) {
             return new GridChoices("", -1, out, t.getMessage() != null ? t.getMessage() : "Erro");
         }

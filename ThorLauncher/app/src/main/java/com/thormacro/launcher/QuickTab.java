@@ -31,8 +31,8 @@ final class QuickTab implements LauncherActivity.Tab {
 
     private final LauncherActivity a;
     private final ScrollView root;
-    private final TextView wifiB, btB, rotB, airB;
-    private final TextView brightLabel, volLabel;
+    private final Ui.SwitchRow wifiRow, btRow, rotRow, airRow;
+    private final TextView brightVal, volLabel, volVal;
     private final SeekBar bright, volume;
     private final AudioManager audio;
     private final ScraperSection scraperSection;
@@ -46,29 +46,65 @@ final class QuickTab implements LauncherActivity.Tab {
         audio = a.getSystemService(AudioManager.class);
         root = new ScrollView(a);
         root.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        root.setClipToPadding(false);
+        root.setClipChildren(false);
+
         LinearLayout col = Ui.vbox(a);
-        root.addView(col);
+        col.setClipChildren(false);
+        col.setClipToPadding(false);
+        int cp = Ui.dp(a, 4);
+        col.setPadding(cp, Ui.dp(a, 2), cp, Ui.dp(a, 14));
+        root.addView(col, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        LinearLayout row1 = Ui.hbox(a);
-        wifiB = toggle(row1, v -> toggleWifi(), Settings.ACTION_WIFI_SETTINGS);
-        btB = toggle(row1, v -> toggleBt(), Settings.ACTION_BLUETOOTH_SETTINGS);
-        col.addView(row1, Ui.lp(Ui.MATCH, Ui.WRAP));
-        LinearLayout row2 = Ui.hbox(a);
-        rotB = toggle(row2, v -> toggleRotation(), Settings.ACTION_DISPLAY_SETTINGS);
-        airB = toggle(row2, v -> toggleAirplane(), Settings.ACTION_AIRPLANE_MODE_SETTINGS);
-        col.addView(row2, Ui.lp(Ui.MATCH, Ui.WRAP));
-        col.addView(Ui.text(a, "Segure um botao para abrir a configuracao dele.", 7, Ui.C1),
-                Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 4, 4, 8));
+        // ==================== 1. CONECTIVIDADE ====================
+        col.addView(Ui.settingsHeader(a, "CONECTIVIDADE"), Ui.lp(Ui.MATCH, Ui.WRAP));
+        LinearLayout connGroup = Ui.settingsGroup(a);
 
-        // ---- Brilho da tela de baixo (0..100%) via IDisplayManager
-        brightLabel = Ui.section(a, "BRILHO (TELA DE BAIXO)");
-        col.addView(brightLabel, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, 6, 3, 0));
+        wifiRow = Ui.switchRow(a, "Wi-Fi", "Desligado", this::toggleWifi);
+        wifiRow.setOnLongClickListener(v -> {
+            a.openSettings(Settings.ACTION_WIFI_SETTINGS);
+            return true;
+        });
+        connGroup.addView(wifiRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
+        connGroup.addView(Ui.settingsDivider(a));
+
+        btRow = Ui.switchRow(a, "Bluetooth", null, this::toggleBt);
+        btRow.setOnLongClickListener(v -> {
+            a.openSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
+            return true;
+        });
+        connGroup.addView(btRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
+        connGroup.addView(Ui.settingsDivider(a));
+
+        airRow = Ui.switchRow(a, "Modo Avião", null, this::toggleAirplane);
+        airRow.setOnLongClickListener(v -> {
+            a.openSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS);
+            return true;
+        });
+        connGroup.addView(airRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
+        col.addView(connGroup, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
+
+        // ==================== 2. TELA E SOM ====================
+        col.addView(Ui.settingsHeader(a, "TELA E SOM"), Ui.lp(Ui.MATCH, Ui.WRAP));
+        LinearLayout avGroup = Ui.settingsGroup(a);
+
+        // Brilho da tela de baixo
+        LinearLayout bHead = Ui.hbox(a);
+        bHead.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 2));
+        TextView bTitle = Ui.text(a, "Brilho (tela de baixo)", 9f, Ui.C0);
+        bTitle.setTypeface(Ui.fontBold);
+        brightVal = Ui.text(a, "50%", 8.5f, 0xFF8CD8FF);
+        brightVal.setTypeface(Ui.fontBold);
+        bHead.addView(bTitle, Ui.lpw(1f));
+        bHead.addView(brightVal, Ui.lp(Ui.WRAP, Ui.WRAP));
+        avGroup.addView(bHead, Ui.lp(Ui.MATCH, Ui.WRAP));
+
         bright = seek(100);
-        col.addView(bright, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 10, 0, 8));
+        avGroup.addView(bright, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 2, 4, 6));
         bright.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                brightLabel.setText("BRILHO (TELA DE BAIXO): " + p + "%");
+                brightVal.setText(p + "%");
                 if (!fromUser || updating) return;
                 DisplayBrightness.setPercent(a, a.myDisplayId(), p, true);
             }
@@ -88,11 +124,21 @@ final class QuickTab implements LauncherActivity.Tab {
             }
         });
 
-        // ---- Volume da tela de baixo (0..15) via secondary_screen_volume_level
-        volLabel = Ui.section(a, "VOLUME (TELA DE BAIXO)");
-        col.addView(volLabel, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, 6, 3, 0));
+        avGroup.addView(Ui.settingsDivider(a));
+
+        // Volume da tela de baixo
+        LinearLayout vHead = Ui.hbox(a);
+        vHead.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 2));
+        volLabel = Ui.text(a, "Volume (tela de baixo)", 9f, Ui.C0);
+        volLabel.setTypeface(Ui.fontBold);
+        volVal = Ui.text(a, "8/15", 8.5f, 0xFF8CD8FF);
+        volVal.setTypeface(Ui.fontBold);
+        vHead.addView(volLabel, Ui.lpw(1f));
+        vHead.addView(volVal, Ui.lp(Ui.WRAP, Ui.WRAP));
+        avGroup.addView(vHead, Ui.lp(Ui.MATCH, Ui.WRAP));
+
         volume = seek(15);
-        col.addView(volume, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 10, 0, 10));
+        avGroup.addView(volume, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 2, 4, 6));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
@@ -110,32 +156,25 @@ final class QuickTab implements LauncherActivity.Tab {
             }
         });
 
-        col.addView(Ui.section(a, "CONFIGURACOES"), Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 3, 6, 3, 6));
-        String[][] links = {
-                {"WI-FI", Settings.ACTION_WIFI_SETTINGS},
-                {"BLUETOOTH", Settings.ACTION_BLUETOOTH_SETTINGS},
-                {"TELA", Settings.ACTION_DISPLAY_SETTINGS},
-                {"SOM", Settings.ACTION_SOUND_SETTINGS},
-                {"BATERIA", Intent.ACTION_POWER_USAGE_SUMMARY},
-                {"ARMAZENAM.", Settings.ACTION_INTERNAL_STORAGE_SETTINGS},
-                {"APPS", Settings.ACTION_APPLICATION_SETTINGS},
-                {"TUDO", Settings.ACTION_SETTINGS},
-        };
-        LinearLayout row = null;
-        for (int i = 0; i < links.length; i++) {
-            if (i % 2 == 0) {
-                row = Ui.hbox(a);
-                col.addView(row, Ui.lp(Ui.MATCH, Ui.WRAP));
-            }
-            final String action = links[i][1];
-            TextView b = Ui.button(a, links[i][0], v -> a.openSettings(action));
-            b.setTextSize(8);
-            row.addView(b, Ui.margins(Ui.lpw(1), a, 3));
-        }
+        avGroup.addView(Ui.settingsDivider(a));
 
-        // Secao Scraper (ScreenScraper.fr) + Sistema incorporadas no final de AJUSTES
+        rotRow = Ui.switchRow(a, "Rotação automática", null, this::toggleRotation);
+        rotRow.setOnLongClickListener(v -> {
+            a.openSettings(Settings.ACTION_DISPLAY_SETTINGS);
+            return true;
+        });
+        avGroup.addView(rotRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
+        col.addView(avGroup, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
+
+        // ==================== 3. LAUNCHER ====================
+        systemSection = new SystemTab(a);
+        systemSection.buildLauncherGroup(col);
+
+        // ==================== 4. SCRAPER (STEAMGRIDDB) ====================
         scraperSection = new ScraperSection(a, col);
-        systemSection = new SystemTab(a, col);
+
+        // ==================== 5. SHIZUKU, ANDROID, ENERGIA E SOBRE ====================
+        systemSection.buildSystemGroups(col);
     }
 
     void scrollToScraper() {
@@ -144,22 +183,6 @@ final class QuickTab implements LauncherActivity.Tab {
 
     void scrollToSystem() {
         root.post(() -> root.smoothScrollTo(0, systemSection.anchor().getTop()));
-    }
-
-    private TextView toggle(LinearLayout row, View.OnClickListener l, String settingsAction) {
-        TextView b = Ui.button(a, "", l);
-        b.setBackground(Ui.toggleBg(a));
-        b.setTextColor(Ui.toggleText());
-        b.setTextSize(8);
-        b.setMaxLines(2);
-        b.setEllipsize(TextUtils.TruncateAt.END);
-        b.setPadding(Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14));
-        b.setOnLongClickListener(v -> {
-            a.openSettings(settingsAction);
-            return true;
-        });
-        row.addView(b, Ui.margins(Ui.lpw(1), a, 3));
-        return b;
     }
 
     private SeekBar seek(int max) {
@@ -226,24 +249,24 @@ final class QuickTab implements LauncherActivity.Tab {
 
     private void updateWifiButton() {
         boolean on = wifiOn();
-        wifiB.setSelected(on);
+        wifiRow.setChecked(on);
         if (!on) {
             cachedSsid = null;
-            wifiB.setText("WI-FI\nDESLIGADO");
+            wifiRow.setSubtitle("Desligado");
             return;
         }
         if (!wifiConnected()) {
             cachedSsid = null;
-            wifiB.setText("WI-FI\nSEM REDE");
+            wifiRow.setSubtitle("Sem rede");
             return;
         }
         String ssid = localSsid();
         if (ssid != null) {
             cachedSsid = ssid;
-            wifiB.setText("WI-FI\n" + ssid);
+            wifiRow.setSubtitle(ssid);
             return;
         }
-        wifiB.setText("WI-FI\n" + (cachedSsid != null ? cachedSsid : "CONECTADO"));
+        wifiRow.setSubtitle(cachedSsid != null ? cachedSsid : "Conectado");
         if (Sh.ready()) {
             Sh.exec("cmd wifi status", r -> {
                 if (!r.ok()) return;
@@ -251,7 +274,7 @@ final class QuickTab implements LauncherActivity.Tab {
                 if (m.find()) {
                     cachedSsid = m.group(1);
                     if (wifiOn() && wifiConnected()) {
-                        wifiB.setText("WI-FI\n" + cachedSsid);
+                        wifiRow.setSubtitle(cachedSsid);
                     }
                 }
             });
@@ -299,7 +322,8 @@ final class QuickTab implements LauncherActivity.Tab {
     }
 
     private void updateVolLabel(int val, boolean hp) {
-        volLabel.setText((hp ? "VOLUME (FONE): " : "VOLUME (TELA DE BAIXO): ") + val + "/15");
+        volLabel.setText(hp ? "Volume (fone)" : "Volume (tela de baixo)");
+        volVal.setText(val + "/15");
     }
 
     private boolean btOn() {
@@ -317,13 +341,13 @@ final class QuickTab implements LauncherActivity.Tab {
     void refresh() {
         updating = true;
         updateWifiButton();
-        setToggle(btB, "BLUETOOTH", btOn());
-        setToggle(rotB, "GIRAR TELA", rotOn());
-        setToggle(airB, "MODO AVIAO", airOn());
+        btRow.setChecked(btOn());
+        rotRow.setChecked(rotOn());
+        airRow.setChecked(airOn());
 
         int bPct = DisplayBrightness.getPercent(a, a.myDisplayId());
         bright.setProgress(bPct);
-        brightLabel.setText("BRILHO (TELA DE BAIXO): " + bPct + "%");
+        brightVal.setText(bPct + "%");
 
         boolean hp = headphonesConnected();
         int v = readBottomVolume(hp);
@@ -332,11 +356,6 @@ final class QuickTab implements LauncherActivity.Tab {
         scraperSection.refresh();
         systemSection.refresh();
         updating = false;
-    }
-
-    private void setToggle(TextView b, String name, boolean on) {
-        b.setText(name + "\n" + (on ? "LIGADO" : "DESLIGADO"));
-        b.setSelected(on);
     }
 
     private void refreshLater() {

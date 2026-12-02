@@ -1,9 +1,10 @@
 package com.thormacro.launcher;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.Intent;
-import android.graphics.Color;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.view.Display;
 import android.view.Gravity;
 import android.widget.LinearLayout;
@@ -47,7 +48,20 @@ public class HomeActivity extends Activity {
         return d == null ? Display.DEFAULT_DISPLAY : d.getDisplayId();
     }
 
+    private boolean isScreenActiveAndUnlocked() {
+        try {
+            PowerManager pm = getSystemService(PowerManager.class);
+            if (pm != null && !pm.isInteractive()) return false;
+            KeyguardManager km = getSystemService(KeyguardManager.class);
+            if (km != null && km.isKeyguardLocked()) return false;
+        } catch (Throwable ignored) {
+        }
+        return true;
+    }
+
     private void route() {
+        // Nao puxa o launcher para frente na tela de baixo se o aparelho estiver apagado ou bloqueado
+        if (!isScreenActiveAndUnlocked()) return;
         int my = myDisplay();
         int target = my;
         if (my == Display.DEFAULT_DISPLAY) {

@@ -59,7 +59,8 @@ public class LauncherActivity extends Activity {
     private AppsTab appsTab;
     private QuickTab quickTab;
     private NotifTab notifTab;
-    private LinearLayout dockWrap;
+    private FrameLayout dockWrap;
+    private android.graphics.drawable.Drawable ambientBg;
     private ImageView[] tabButtons;
     private FrameLayout content;
     private int current = -1;
@@ -101,10 +102,18 @@ public class LauncherActivity extends Activity {
         created = true;
         Ui.init(this);
 
+        // Fundo animado em View dedicada separada do conteudo para evitar invalidar a arvore inteira a cada frame
+        FrameLayout outerRoot = new FrameLayout(this);
+        View bgView = new View(this);
+        ambientBg = Ui.ambientBg();
+        bgView.setBackground(ambientBg);
+        outerRoot.addView(bgView, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+
         LinearLayout root = Ui.vbox(this);
-        root.setBackground(Ui.ambientBg());
+        root.setBackground(null);
         int pad = Ui.dp(this, 8);
         root.setPadding(pad, Ui.dp(this, 6), pad, Ui.dp(this, 6));
+        outerRoot.addView(root, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         // Barra de status minimalista translucida (toque no titulo abre/fecha notificacoes)
         LinearLayout bar = Ui.hbox(this);
@@ -130,37 +139,60 @@ public class LauncherActivity extends Activity {
         clock = statusText(bar);
         root.addView(bar, Ui.lp(Ui.MATCH, Ui.WRAP));
 
+        // Area principal em FrameLayout para o conteudo passar suavemente por tras do dock inferior
+        FrameLayout bodyFrame = new FrameLayout(this);
+        bodyFrame.setClipChildren(false);
+        LinearLayout.LayoutParams bflp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
+        bflp.topMargin = Ui.dp(this, 2);
+        root.addView(bodyFrame, bflp);
+
         content = new FrameLayout(this);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
-        clp.topMargin = Ui.dp(this, 2);
-        root.addView(content, clp);
+        content.setClipChildren(false);
+        bodyFrame.addView(content, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         notifTab = new NotifTab(this);
         notifTab.view().setVisibility(View.GONE);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f);
-        nlp.topMargin = Ui.dp(this, 2);
-        root.addView(notifTab.view(), nlp);
+        bodyFrame.addView(notifTab.view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // Mini Dock inferior compacto e moderno (sem caixa em volta, apenas os 3 icones Y2K/Aero com Outer Glow no ativo)
-        dockWrap = Ui.hbox(this);
-        dockWrap.setGravity(Gravity.CENTER);
+        // Mini Dock inferior flutuando limpo sobre o conteudo com botoes L / R nas extremidades
+        dockWrap = new FrameLayout(this);
         dockWrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        dockWrap.setElevation(Ui.dp(this, 18));
+        dockWrap.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 2));
+        dockWrap.setBackground(null);
+
+        View btnL = Ui.shoulderButton(this, "L", false, v -> selectTab(current - 1));
+        dockWrap.addView(btnL, new FrameLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 22), Gravity.START | Gravity.CENTER_VERTICAL));
+
+        LinearLayout dockIcons = Ui.hbox(this);
+        dockIcons.setGravity(Gravity.CENTER);
         tabButtons = new ImageView[DOCK_ICONS.length];
         for (int i = 0; i < DOCK_ICONS.length; i++) {
             final int idx = i;
             ImageView btn = Ui.dockButton(this, DOCK_ICONS[i], v -> selectTab(idx));
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 30));
             blp.setMargins(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
-            dockWrap.addView(btn, blp);
+            dockIcons.addView(btn, blp);
             tabButtons[i] = btn;
         }
-        root.addView(dockWrap, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), this, 0, 4, 0, 0));
+        dockWrap.addView(dockIcons, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
 
-        setContentView(root);
+        View btnR = Ui.shoulderButton(this, "R", true, v -> selectTab(current + 1));
+        dockWrap.addView(btnR, new FrameLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 22), Gravity.END | Gravity.CENTER_VERTICAL));
+
+        bodyFrame.addView(dockWrap, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.BOTTOM));
+
+        setContentView(outerRoot);
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> {
+            if (oldF != null && newF != null && newF != oldF) UiSound.move();
+        });
 
         appsTab = new AppsTab(this);
+        TasksTab tasksTab = new TasksTab(this);
+        tasksTab.view().setPadding(0, 0, 0, Ui.dp(this, 44));
         quickTab = new QuickTab(this);
-        tabs = new Tab[]{appsTab, new TasksTab(this), quickTab};
+        quickTab.view().setPadding(0, 0, 0, Ui.dp(this, 44));
+        tabs = new Tab[]{appsTab, tasksTab, quickTab};
         for (Tab t : tabs) {
             t.view().setVisibility(View.GONE);
             content.addView(t.view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
@@ -238,6 +270,7 @@ public class LauncherActivity extends Activity {
         super.onResume();
         if (!created) return;
         DisplayUtil.remember(this, myDisplayId());
+        OverlayService.hideIfAuto(this);
         updateStatus();
         if (notifOpen) notifTab.onShow();
         else if (current >= 0) tabs[current].onShow();
@@ -276,14 +309,16 @@ public class LauncherActivity extends Activity {
             return;
         }
         if (notifOpen) {
+            UiSound.back();
             setNotifOpen(false);
             return;
         }
         if (current != TAB_APPS) {
+            UiSound.back();
             selectTab(TAB_APPS);
             if (appsTab != null) appsTab.showDefault();
         } else if (appsTab != null) {
-            appsTab.onBack();
+            if (appsTab.onBack()) UiSound.back();
         }
         // Na aba EMULADORES o Voltar nao faz nada (e a tela principal).
     }
@@ -398,6 +433,20 @@ public class LauncherActivity extends Activity {
             content.setVisibility(View.VISIBLE);
             if (current >= 0) tabs[current].onShow();
         }
+        syncBackgroundWaves();
+    }
+
+    /** Desliga as ondas animadas do fundo durante a visualizacao do mosaico ou quando animacoes estao desativadas. */
+    public void syncBackgroundWaves() {
+        boolean staticBg = !Ui.animationsEnabled
+                || (!notifOpen && current == TAB_APPS && appsTab != null && appsTab.isInsidePlatform());
+        Ui.setAmbientWavesEnabled(ambientBg, !staticBg);
+    }
+
+    /** Reaplica imediatamente o estado de animacoes da interface. */
+    public void onAnimationsChanged() {
+        syncBackgroundWaves();
+        if (appsTab != null) appsTab.syncAnimations();
     }
 
     public void openScraperSection() {
@@ -422,6 +471,7 @@ public class LauncherActivity extends Activity {
             return;
         }
         if (current >= 0) {
+            UiSound.tab();
             tabs[current].onHide();
             tabs[current].view().setVisibility(View.GONE);
             tabButtons[current].setSelected(false);
@@ -431,6 +481,7 @@ public class LauncherActivity extends Activity {
         tabButtons[idx].setSelected(true);
         tabs[idx].view().setVisibility(View.VISIBLE);
         tabs[idx].onShow();
+        syncBackgroundWaves();
     }
 
     private void onShizukuChanged() {
