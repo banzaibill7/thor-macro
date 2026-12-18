@@ -162,6 +162,8 @@ public final class Platforms {
             new Spec("3ds", "Nintendo 3DS", "3DS", 17, "Nintendo - Nintendo 3DS",
                     new String[]{"3ds", "cci", "cxi", "cia", "app"}, new String[]{"3ds", "n3ds", "nintendo3ds"},
                     new EmuPreset[]{
+                            view("azahar_rf", "Azahar RF", "io.github.rfandango.azahar", "org.citra.citra_emu.activities.EmulationActivity"),
+                            view("azahar_rf_debug", "Azahar RF (Debug)", "io.github.rfandango.azahar.debug", "org.citra.citra_emu.activities.EmulationActivity"),
                             view("azahar", "Azahar", "org.azahar_emu.azahar", "org.citra.citra_emu.activities.EmulationActivity"),
                             view("azahar_plus", "Azahar Plus", "io.github.azaharplus.android", "org.citra.citra_emu.activities.EmulationActivity"),
                             view("azahar_gp", "Azahar / Lime3DS", "io.github.lime3ds.android", "org.citra.citra_emu.activities.EmulationActivity"),
@@ -467,78 +469,588 @@ public final class Platforms {
         }
     }
 
-    /** Gera um orbe circular Y2K / Frutiger Aero com o logo autentico de cada console. */
+    private static Bitmap loadMinimalLogo(Context c, String id) {
+        if (c == null || id == null || id.isEmpty()) return null;
+        String[] paths = {
+                "logos_minimal/" + id + ".png",
+                "logos_minimal/" + id + ".webp",
+                "symbols/" + id + ".png",
+                "logos/" + id + ".png"
+        };
+        for (String path : paths) {
+            try (java.io.InputStream in = c.getAssets().open(path)) {
+                Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
+                if (b != null) return trimTransparent(b);
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    /** Recorta margens transparentes sobrando para que todos os logos fiquem com tamanho consistente na bolha. */
+    private static Bitmap trimTransparent(Bitmap src) {
+        int w = src.getWidth(), h = src.getHeight();
+        if (w <= 2 || h <= 2) return src;
+        int[] px = new int[w * h];
+        src.getPixels(px, 0, w, 0, 0, w, h);
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                if (((px[row + x] >>> 24) & 0xFF) > 16) {
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return src;
+        int cw = maxX - minX + 1, ch = maxY - minY + 1;
+        if (cw == w && ch == h) return src;
+        Bitmap trimmed = Bitmap.createBitmap(src, minX, minY, cw, ch);
+        src.recycle();
+        return trimmed;
+    }
+
+    /**
+     * Gera a bolha de plataforma combinando as 2 referencias enviadas:
+     * - Textura iridescente de alta complexidade (reflexos de janela, refracoes prismaticas e luzes multiplas)
+     * - Cor pastel translúcida de cada console + iluminacao global vinda do canto superior esquerdo (Mockup 1)
+     * - Somente o simbolo/icone principal de cada console em acabamento perolado com leve sombra externa (sem fonte de sistema)
+     */
     public static synchronized Bitmap badgeBitmap(Context c, Spec spec) {
         Bitmap cached = BADGE_CACHE.get(spec.id);
         if (cached != null && !cached.isRecycled()) return cached;
 
+        int w = 512, h = 512;
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(bmp);
+
+        int[] cols = aeroColors(spec.id);
+        int c0 = boostSaturation(cols[0], 1.16f);
+        int c1 = boostSaturation(cols[1], 1.12f);
+        int cLight = blendColor(c0, 0xFFFFFFFF, 0.56f);
+        int cMid = blendColor(c0, c1, 0.34f);
+        int cDeep = blendColor(c1, 0xFF1A1E36, 0.28f);
+        int cRim = blendColor(c0, 0xFFFFFFFF, 0.82f);
+
+        float cx = w * 0.5f;
+        float cy = h * 0.5f;
+        float r = w * 0.5f - 18f;
+
+        // 1) Sombra projetada macia deslocada para baixo-direita (fonte de luz no canto superior esquerdo!)
+        Paint dropP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        dropP.setColor((cDeep & 0x00FFFFFF) | 0x36000000);
+        dropP.setMaskFilter(new android.graphics.BlurMaskFilter(15f, android.graphics.BlurMaskFilter.Blur.NORMAL));
+        cv.drawCircle(cx + 6f, cy + 9f, r - 5f, dropP);
+
+        android.graphics.Path clip = new android.graphics.Path();
+        clip.addCircle(cx, cy, r, android.graphics.Path.Direction.CW);
+        int save = cv.save();
+        cv.clipPath(clip);
+
+        // 2) Corpo colorido translúcido iluminado pelo canto superior esquerdo
+        Paint bodyP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bodyP.setShader(new android.graphics.RadialGradient(cx - r * 0.32f, cy - r * 0.34f, r * 1.32f,
+                new int[]{
+                        (cLight & 0x00FFFFFF) | 0xCC000000,
+                        (cMid & 0x00FFFFFF) | 0xDE000000,
+                        (cDeep & 0x00FFFFFF) | 0xE8000000
+                },
+                new float[]{0f, 0.56f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy, r, bodyP);
+
+        // 3) Parede de vidro espessa + anel interno luminoso
+        Paint wallShade = new Paint(Paint.ANTI_ALIAS_FLAG);
+        wallShade.setShader(new android.graphics.RadialGradient(cx - r * 0.14f, cy - r * 0.14f, r * 0.98f,
+                new int[]{0x00000000, 0x00000000, (cDeep & 0x00FFFFFF) | 0x48000000, (cRim & 0x00FFFFFF) | 0xC4000000},
+                new float[]{0f, 0.74f, 0.88f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy, r, wallShade);
+
+        // 5) Logo minimalista pintado na cor da bolha em acabamento perolado com leve sombra externa
+        drawConsoleSymbolPearlescent(cv, c, spec, cx, cy, r, c0, c1);
+
+        // 6) Iluminacao superior-esquerda mais transparente para nao esbranquicar os icones
+        Paint domeGloss = new Paint(Paint.ANTI_ALIAS_FLAG);
+        domeGloss.setShader(new android.graphics.LinearGradient(cx - r * 0.30f, cy - r * 0.92f, cx + r * 0.12f, cy - r * 0.12f,
+                new int[]{0x86FFFFFF, 0x2EFFFFFF, 0x00FFFFFF},
+                new float[]{0f, 0.44f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawOval(new android.graphics.RectF(cx - r * 0.72f, cy - r * 0.90f, cx + r * 0.66f, cy - r * 0.12f), domeGloss);
+
+        // Ponto de luz principal vindo do canto superior esquerdo (mais transparente e natural)
+        Paint topSpot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        topSpot.setShader(new android.graphics.RadialGradient(cx - r * 0.42f, cy - r * 0.45f, r * 0.22f,
+                new int[]{0xCAFFFFFF, 0x56FFFFFF, 0x00FFFFFF},
+                new float[]{0f, 0.45f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.save();
+        cv.rotate(-30f, cx - r * 0.42f, cy - r * 0.45f);
+        cv.drawOval(new android.graphics.RectF(cx - r * 0.58f, cy - r * 0.54f, cx - r * 0.26f, cy - r * 0.36f), topSpot);
+        cv.restore();
+
+        // Caustica de luz refratada saindo na diagonal oposta (mais suave)
+        Paint botCaustic = new Paint(Paint.ANTI_ALIAS_FLAG);
+        botCaustic.setShader(new android.graphics.RadialGradient(cx + r * 0.40f, cy + r * 0.48f, r * 0.22f,
+                new int[]{0xB2FFFFFF, 0x3ED8F4FF, 0x00FFFFFF},
+                new float[]{0f, 0.48f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx + r * 0.40f, cy + r * 0.48f, r * 0.22f, botCaustic);
+
+        cv.restoreToCount(save);
+
+        // 7) Micro-borda externa luminosa suave
+        Paint outerRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        outerRim.setStyle(Paint.Style.STROKE);
+        outerRim.setStrokeWidth(2.2f);
+        outerRim.setShader(new android.graphics.LinearGradient(cx - r, cy - r, cx + r, cy + r,
+                new int[]{0xE0FFFFFF, (cMid & 0x00FFFFFF) | 0x88000000, 0xCCFFFFFF},
+                new float[]{0f, 0.50f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy, r - 1.1f, outerRim);
+
+        BADGE_CACHE.put(spec.id, bmp);
+        return bmp;
+    }
+
+    /**
+     * Desenha o logo minimalista escolhido pelo usuario (assets/logos_minimal/<id>)
+     * pintado na cor da bolha em acabamento perolado luminoso e leve sombra externa.
+     */
+    private static void drawConsoleSymbolPearlescent(Canvas cv, Context c, Spec spec, float cx, float cy, float r, int c0, int c1) {
+        String id = spec != null && spec.id != null ? spec.id : "";
+        Bitmap raw = loadMinimalLogo(c, id);
+        if (raw == null) {
+            drawConsoleLogo(cv, spec, cx, cy, r * 0.82f);
+            return;
+        }
+        int rw = raw.getWidth(), rh = raw.getHeight();
+        if (Math.max(rw, rh) > 512) {
+            float s = 512f / Math.max(rw, rh);
+            Bitmap scaled = Bitmap.createScaledBitmap(raw, Math.max(1, Math.round(rw * s)), Math.max(1, Math.round(rh * s)), true);
+            raw.recycle();
+            raw = scaled;
+        }
+        Bitmap pearl = stylizeLogoPearlescent(raw, c0, c1);
+        raw.recycle();
+
+        float maxW = r * 1.24f;
+        float maxH = r * 0.94f;
+        float scale = Math.min(maxW / Math.max(1f, pearl.getWidth()), maxH / Math.max(1f, pearl.getHeight()));
+        float dw = pearl.getWidth() * scale;
+        float dh = pearl.getHeight() * scale;
+        android.graphics.RectF dst = new android.graphics.RectF(
+                cx - dw * 0.5f, cy - dh * 0.5f, cx + dw * 0.5f, cy + dh * 0.5f);
+
+        // 1) Leve sombra externa deslocada para baixo-direita (fonte de luz no canto superior esquerdo)
+        Bitmap alpha = pearl.extractAlpha();
+        Paint shadowP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        shadowP.setColor(0x46000000);
+        shadowP.setMaskFilter(new android.graphics.BlurMaskFilter(9f, android.graphics.BlurMaskFilter.Blur.NORMAL));
+        cv.drawBitmap(alpha, null, new android.graphics.RectF(dst.left + 2.5f, dst.top + 5f, dst.right + 2.5f, dst.bottom + 5f), shadowP);
+
+        // 2) Brilho luminoso suave ("aceso") irradiando do logo na cor da bolha + halo branco interno
+        int glowTint = blendColor(0xFFFFFFFF, c0, 0.30f) & 0x00FFFFFF;
+        Paint glowP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        glowP.setColor(0x8C000000 | glowTint);
+        glowP.setMaskFilter(new android.graphics.BlurMaskFilter(18f, android.graphics.BlurMaskFilter.Blur.NORMAL));
+        cv.drawBitmap(alpha, null, dst, glowP);
+
+        glowP.setColor(0x6CFFFFFF);
+        glowP.setMaskFilter(new android.graphics.BlurMaskFilter(7f, android.graphics.BlurMaskFilter.Blur.NORMAL));
+        cv.drawBitmap(alpha, null, dst, glowP);
+        alpha.recycle();
+
+        // 3) Logo perolado luminoso com reflexos sutis
+        Paint imgP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        cv.drawBitmap(pearl, null, dst, imgP);
+        pearl.recycle();
+    }
+
+    /**
+     * Pinta toda a estrutura do logo seguindo a cor da bolha (c0/c1) em acabamento perolado luminoso:
+     * preserva todo o relevo/sombreamento interno do icone original, harmonizando 100% com a cor da esfera!
+     */
+    private static Bitmap stylizeLogoPearlescent(Bitmap src, int c0, int c1) {
+        int sw = src.getWidth(), sh = src.getHeight();
+        int[] px = new int[sw * sh];
+        src.getPixels(px, 0, sw, 0, 0, sw, sh);
+        int hiCol = blendColor(0xFFFFFFFF, c0, 0.08f);
+        int midCol = blendColor(0xFFFFFFFF, c0, 0.30f);
+        int loCol = blendColor(c1, 0xFFFFFFFF, 0.42f);
+        int hiR = (hiCol >> 16) & 0xFF, hiG = (hiCol >> 8) & 0xFF, hiB = hiCol & 0xFF;
+        int midR = (midCol >> 16) & 0xFF, midG = (midCol >> 8) & 0xFF, midB = midCol & 0xFF;
+        int loR = (loCol >> 16) & 0xFF, loG = (loCol >> 8) & 0xFF, loB = loCol & 0xFF;
+
+        float invH = 1f / Math.max(1f, sh - 1f);
+        float invW = 1f / Math.max(1f, sw - 1f);
+        for (int y = 0; y < sh; y++) {
+            // Gradiente perolado luminoso de cima para baixo
+            float yf = y * invH;
+            float topMix = 1f - yf * 0.20f;
+            int row = y * sw;
+            for (int x = 0; x < sw; x++) {
+                int i = row + x;
+                int p = px[i];
+                int a = (p >>> 24) & 0xFF;
+                if (a < 8) {
+                    px[i] = 0;
+                    continue;
+                }
+                int r = (p >>> 16) & 0xFF;
+                int g = (p >>> 8) & 0xFF;
+                int b = p & 0xFF;
+                // Usa luminancia original para preservar toda a estrutura e sombreamento do logo, pintando na cor da bolha
+                float lum = (r * 0.299f + g * 0.587f + b * 0.114f) / 255f;
+                // Mapeia lum (0..1) em 2 faixas luminosas: loCol -> midCol -> hiCol
+                float t = Math.max(0f, Math.min(1f, (0.46f + lum * 0.54f) * topMix));
+                int outR, outG, outB;
+                if (t >= 0.52f) {
+                    float k = (t - 0.52f) / 0.48f;
+                    outR = Math.round(midR + (hiR - midR) * k);
+                    outG = Math.round(midG + (hiG - midG) * k);
+                    outB = Math.round(midB + (hiB - midB) * k);
+                } else {
+                    float k = t / 0.52f;
+                    outR = Math.round(loR + (midR - loR) * k);
+                    outG = Math.round(loG + (midG - loG) * k);
+                    outB = Math.round(loB + (midB - loB) * k);
+                }
+                // Leves reflexos especulares diagonais sobre o logo (efeito cristal iluminado)
+                float xf = x * invW;
+                float diag1 = Math.abs((xf * 0.85f + yf * 0.65f) - 0.52f);
+                float diag2 = Math.abs((xf * 0.85f + yf * 0.65f) - 0.92f);
+                float sheen = 0f;
+                if (diag1 < 0.16f) {
+                    float u = 1f - diag1 / 0.16f;
+                    sheen += u * u * 0.34f;
+                }
+                if (diag2 < 0.10f) {
+                    float u = 1f - diag2 / 0.10f;
+                    sheen += u * u * 0.18f;
+                }
+                // Brilho suave extra na borda superior
+                if (yf < 0.34f) {
+                    float u = 1f - yf / 0.34f;
+                    sheen += u * u * 0.20f;
+                }
+                if (sheen > 0f) {
+                    float s = Math.min(0.62f, sheen);
+                    outR = Math.round(outR + (255 - outR) * s);
+                    outG = Math.round(outG + (255 - outG) * s);
+                    outB = Math.round(outB + (255 - outB) * s);
+                }
+                px[i] = (a << 24) | ((Math.min(255, outR) & 0xFF) << 16)
+                        | ((Math.min(255, outG) & 0xFF) << 8)
+                        | (Math.min(255, outB) & 0xFF);
+            }
+        }
+        Bitmap out = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+        out.setPixels(px, 0, sw, 0, 0, sw, sh);
+        return out;
+    }
+
+    /**
+     * Desenha os logos compactos estilizados do Mockup 1 no centro da esfera:
+     * - SNES: pilula branca-perola com moldura completa em 360 graus, 4 botoes coloridos a esquerda e caixa lilas "Super Nintendo" dentro da moldura
+     * - NES: capsula compacta luminosa envolvendo o logo original HD nes.png
+     * - Demais plataformas: logo oficial HD compacto no miolo com acabamento perolado, preservando cores iconicas e sombreado 3D
+     */
+    private static void drawMockupCompactLogo(Canvas cv, Context c, Spec spec, float cx, float cy, float r, int c0, int c1) {
+        String id = spec != null && spec.id != null ? spec.id : "";
+
+        if ("snes".equals(id)) {
+            // Pilula exata do screenshot: moldura branca-prata continua em volta de toda a pilula,
+            // metade esquerda branca com os 4 botoes coloridos e metade direita roxo-lavanda dentro da moldura!
+            float pw = r * 1.44f, ph = r * 0.56f, rad = ph * 0.5f;
+            android.graphics.RectF pill = new android.graphics.RectF(cx - pw * 0.5f, cy - ph * 0.5f, cx + pw * 0.5f, cy + ph * 0.5f);
+            Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+            f.setStyle(Paint.Style.FILL);
+            f.setShadowLayer(12f, 0f, 6f, 0x4C000000);
+            f.setShader(new android.graphics.LinearGradient(pill.left, pill.top, pill.left, pill.bottom,
+                    new int[]{0xFCFFFFFF, 0xF4F3F6FC, 0xE8DCE0EE},
+                    new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+            cv.drawRoundRect(pill, rad, rad, f);
+            f.clearShadowLayer();
+            f.setShader(null);
+
+            // Caixa interna direita em roxo-lavanda respeitando a moldura branca ao redor (inset ~10px)
+            float inset = ph * 0.095f;
+            android.graphics.RectF innerRight = new android.graphics.RectF(
+                    cx - pw * 0.14f, pill.top + inset, pill.right - inset, pill.bottom - inset);
+            float inRad = innerRight.height() * 0.5f;
+            android.graphics.Path rightClip = new android.graphics.Path();
+            rightClip.addRoundRect(innerRight,
+                    new float[]{0f, 0f, inRad, inRad, inRad, inRad, 0f, 0f},
+                    android.graphics.Path.Direction.CW);
+            f.setShader(new android.graphics.LinearGradient(innerRight.left, innerRight.top, innerRight.right, innerRight.bottom,
+                    0xE0846FB4, 0xEA68529E, android.graphics.Shader.TileMode.CLAMP));
+            cv.drawPath(rightClip, f);
+            f.setShader(null);
+
+            // 4 botoes coloridos inclinados no lado esquerdo branco (exatamente como no screenshot)
+            float bx = cx - pw * 0.31f;
+            cv.save();
+            cv.rotate(-24f, bx, cy);
+            int[] cols = {0xFF2882D8, 0xFFE63935, 0xFF56AD4E, 0xFFF2C924};
+            float[][] pts = {{-8f, -15f}, {16f, -6f}, {-16f, 6f}, {8f, 15f}};
+            for (int i = 0; i < 4; i++) {
+                f.setColor(cols[i]);
+                cv.drawOval(new android.graphics.RectF(bx + pts[i][0] - 13f, cy + pts[i][1] - 8.5f,
+                        bx + pts[i][0] + 13f, cy + pts[i][1] + 8.5f), f);
+            }
+            cv.restore();
+
+            // Texto "Super / Nintendo" fiel a tipografia limpa e suave do screenshot do Mockup 1
+            Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+            t.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            t.setTextAlign(Paint.Align.LEFT);
+            t.setTextScaleX(0.94f);
+            t.setLetterSpacing(-0.02f);
+            t.setColor(0xF5F4F2FA);
+            t.setShadowLayer(4f, 0f, 1.5f, 0x38000000);
+            t.setTextSize(r * 0.195f);
+            float tx = innerRight.left + ph * 0.08f;
+            cv.drawText("Super", tx, cy - r * 0.02f, t);
+            cv.drawText("Nintendo", tx, cy + r * 0.17f, t);
+            return;
+        }
+
+        // Todos os demais consoles usam o logo oficial HD estilizado em acabamento perolado luminoso + sombreado 3D
+        // (no NES envolvido pela capsula arredondada perolada do Mockup 1)
+        if ("nes".equals(id)) {
+            float pw = r * 1.34f, ph = r * 0.50f, rad = ph * 0.5f;
+            android.graphics.RectF pill = new android.graphics.RectF(cx - pw * 0.5f, cy - ph * 0.5f, cx + pw * 0.5f, cy + ph * 0.5f);
+            Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+            f.setStyle(Paint.Style.FILL);
+            f.setColor(0x28FFFFFF);
+            cv.drawRoundRect(pill, rad, rad, f);
+            Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
+            s.setStyle(Paint.Style.STROKE);
+            s.setShadowLayer(8f, 0f, 3f, 0x48000000);
+            s.setStrokeWidth(7f);
+            s.setColor(0xF2FFFFFF);
+            cv.drawRoundRect(pill, rad, rad, s);
+        }
+
+        Bitmap raw = loadAssetLogo(c, id);
+        if (raw == null) {
+            drawConsoleLogo(cv, spec, cx, cy, r * 0.85f);
+            return;
+        }
+        Bitmap pearl = stylizeLogoPearlescent(raw);
+        raw.recycle();
+
+        float maxW = "nes".equals(id) ? r * 1.02f : r * 1.24f;
+        float maxH = "nes".equals(id) ? r * 0.36f : r * 0.88f;
+        float scale = Math.min(maxW / Math.max(1f, pearl.getWidth()), maxH / Math.max(1f, pearl.getHeight()));
+        float dw = pearl.getWidth() * scale;
+        float dh = pearl.getHeight() * scale;
+        android.graphics.RectF dst = new android.graphics.RectF(
+                cx - dw * 0.5f, cy - dh * 0.5f, cx + dw * 0.5f, cy + dh * 0.5f);
+
+        // Sombreado elegante 3D atras do logo
+        Bitmap alpha = pearl.extractAlpha();
+        Paint shadowP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        shadowP.setColor(0x5E000000);
+        shadowP.setMaskFilter(new android.graphics.BlurMaskFilter(10f, android.graphics.BlurMaskFilter.Blur.NORMAL));
+        cv.drawBitmap(alpha, null, new android.graphics.RectF(dst.left, dst.top + 5f, dst.right, dst.bottom + 5f), shadowP);
+        alpha.recycle();
+
+        Paint imgP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        cv.drawBitmap(pearl, null, dst, imgP);
+        pearl.recycle();
+    }
+
+    /**
+     * Transforma o logo oficial HD em acabamento perolado:
+     * - Partes monocromaticas/escuras (tipografia original) viram branco-perola luminoso com leve degrade prata
+     * - Partes vibrantes/coloridas (ex: botoes SNES, N64, Game Gear) mantem a cor viva com leve brilho perolado
+     */
+    private static Bitmap stylizeLogoPearlescent(Bitmap src) {
+        int sw = src.getWidth(), sh = src.getHeight();
+        int[] px = new int[sw * sh];
+        src.getPixels(px, 0, sw, 0, 0, sw, sh);
+        float invH = 1f / Math.max(1f, sh - 1f);
+        for (int y = 0; y < sh; y++) {
+            float yf = y * invH;
+            // Leve degradê perolado vertical: #FFFFFF no topo -> #DCE4F2 na base
+            float sheen = 1f - yf * 0.13f;
+            int row = y * sw;
+            for (int x = 0; x < sw; x++) {
+                int i = row + x;
+                int p = px[i];
+                int a = (p >>> 24) & 0xFF;
+                if (a < 8) {
+                    px[i] = 0;
+                    continue;
+                }
+                int r = (p >>> 16) & 0xFF;
+                int g = (p >>> 8) & 0xFF;
+                int b = p & 0xFF;
+                int maxC = Math.max(r, Math.max(g, b));
+                int minC = Math.min(r, Math.min(g, b));
+                int sat = maxC - minC;
+                if (sat > 52) {
+                    // Cor iconica (ex: botoes SNES, N64): mantem viva com toque perolado luminoso
+                    int outR = Math.min(255, Math.round((r * 0.85f + 38f) * sheen));
+                    int outG = Math.min(255, Math.round((g * 0.85f + 38f) * sheen));
+                    int outB = Math.min(255, Math.round((b * 0.85f + 42f) * sheen));
+                    px[i] = (a << 24) | (outR << 16) | (outG << 8) | outB;
+                } else {
+                    // Tipografia/silhueta monocromatica: branco-perola luminoso elegante (preservando leve relevo interno)
+                    float lum = (r * 0.299f + g * 0.587f + b * 0.114f) / 255f;
+                    float pearlVal = (0.86f + lum * 0.14f) * sheen;
+                    int outR = Math.min(255, Math.round(pearlVal * 248f));
+                    int outG = Math.min(255, Math.round(pearlVal * 251f));
+                    int outB = Math.min(255, Math.round(Math.min(1f, pearlVal * 1.02f) * 255f));
+                    px[i] = (a << 24) | (outR << 16) | (outG << 8) | outB;
+                }
+            }
+        }
+        Bitmap out = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+        out.setPixels(px, 0, sw, 0, 0, sw, sh);
+        return out;
+    }
+
+    /** Carrega o icone do console (KyleBing) em assets/consoles/<id>.png. */
+    private static Bitmap loadConsoleIcon(Context c, String id) {
+        if (c == null || id == null || id.isEmpty()) return null;
+        try (java.io.InputStream in = c.getAssets().open("consoles/" + id + ".png")) {
+            return android.graphics.BitmapFactory.decodeStream(in);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static float smoothstep(float edge0, float edge1, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3f - 2f * t);
+    }
+
+    /**
+     * Converte o icone completo do console (KyleBing HD) em acabamento perolado de alta definicao:
+     * preserva 100% dos botoes, D-pad, tela, relevos e contornos em escala perola/prata luminosa,
+     * com sutil brilho vertical e bordas originais anti-aliased super lisas.
+     */
+    private static Bitmap buildPearlescentConsoleBitmap(Bitmap src) {
+        int sw = src.getWidth(), sh = src.getHeight();
+        int[] px = new int[sw * sh];
+        src.getPixels(px, 0, sw, 0, 0, sw, sh);
+        float invH = 1f / Math.max(1f, sh - 1f);
+        for (int y = 0; y < sh; y++) {
+            // Sutil gradiente perolado de cima (mais claro) para baixo (prata suave)
+            float ySheen = 1f - (y * invH) * 0.10f;
+            int row = y * sw;
+            for (int x = 0; x < sw; x++) {
+                int i = row + x;
+                int p = px[i];
+                int a = (p >>> 24) & 0xFF;
+                if (a < 32) {
+                    px[i] = 0;
+                    continue;
+                }
+                // Remove sombra externa fraca preservando anti-aliasing original liso nas bordas do console
+                float alphaF = smoothstep(32f, 165f, a);
+                int r = (p >>> 16) & 0xFF;
+                int g = (p >>> 8) & 0xFF;
+                int b = p & 0xFF;
+                float lum = (r * 0.299f + g * 0.587f + b * 0.114f) / 255f;
+                // Curva de contraste perolada: detalhes escuros (botoes/tela/D-pad) ficam em prata-grafite nitido (#607088),
+                // corpo do console fica em branco-perola luminoso (#F4F8FF) com leve iridescencia fria
+                float curved = (float) Math.pow(Math.max(0f, Math.min(1f, lum)), 0.72);
+                float base = (0.34f + curved * 0.64f) * ySheen;
+                int outR = Math.max(0, Math.min(255, Math.round((base * 0.96f + 0.02f) * 255f)));
+                int outG = Math.max(0, Math.min(255, Math.round((base * 0.98f + 0.02f) * 255f)));
+                int outB = Math.max(0, Math.min(255, Math.round((Math.min(1f, base * 1.03f + 0.03f)) * 255f)));
+                int outA = Math.max(0, Math.min(255, Math.round(alphaF * 244f)));
+                px[i] = (outA << 24) | (outR << 16) | (outG << 8) | outB;
+            }
+        }
+        Bitmap outBmp = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+        outBmp.setPixels(px, 0, sw, 0, 0, sw, sh);
+        return outBmp;
+    }
+
+    /**
+     * Gera um orbe circular na estetica do frontend contendo a capa do jogo fixado no menu
+     * (vinheta suave 3D + brilho especular Aero + aro luminoso sutil).
+     */
+    public static Bitmap pinnedGameOrbBitmap(Context c, Spec spec, RomStore.Game game) {
         int w = 360, h = 360;
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bmp);
-        int[] cols = aeroColors(spec.id);
+        int[] cols = aeroColors(spec != null ? spec.id : null);
+        int c0 = boostSaturation(cols[0], 1.24f);
+        int c1 = boostSaturation(cols[1], 1.20f);
 
         float cx = w * 0.5f;
         float cy = h * 0.5f;
         float r = w * 0.5f - 3f;
 
-        // Orbe circular Aero minimalista estilo PS5 com cores mais vivas e saturadas por console
-        int c0 = boostSaturation(cols[0], 1.24f);
-        int c1 = boostSaturation(cols[1], 1.20f);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        int tintedTop = blendColor(0xFF1A253C, c0, 0.48f);
-        int tintedMid = blendColor(0xFF0E172A, c1, 0.40f);
-        int tintedBot = blendColor(0xFF080E1C, c1, 0.28f);
-        p.setShader(new android.graphics.LinearGradient(cx - r * 0.4f, cy - r, cx + r * 0.4f, cy + r,
-                new int[]{tintedTop, tintedMid, tintedBot},
+        // Fundo base colorido do console (usado caso nao haja capa ou nas bordas)
+        Paint baseP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        baseP.setShader(new android.graphics.LinearGradient(cx - r * 0.4f, cy - r, cx + r * 0.4f, cy + r,
+                new int[]{blendColor(0xFF1A253C, c0, 0.48f), blendColor(0xFF0E172A, c1, 0.40f), blendColor(0xFF080E1C, c1, 0.28f)},
                 new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP));
-        cv.drawCircle(cx, cy, r, p);
+        cv.drawCircle(cx, cy, r, baseP);
 
-        // Brilho radial interno suave da cor do console (realca a identidade cromatica do orbe)
-        Paint innerGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        innerGlow.setShader(new android.graphics.RadialGradient(cx, cy - r * 0.28f, r * 0.92f,
-                new int[]{(0x42 << 24) | (c0 & 0x00FFFFFF), 0x00000000},
-                new float[]{0f, 1f}, android.graphics.Shader.TileMode.CLAMP));
-        cv.drawCircle(cx, cy, r, innerGlow);
-
-        // Desenha o logo oficial redesenhado (assets/logos/<id>.png) ou fallback vetorial
         android.graphics.Path clip = new android.graphics.Path();
         clip.addCircle(cx, cy, r - 2f, android.graphics.Path.Direction.CW);
         int save = cv.save();
         cv.clipPath(clip);
 
-        Bitmap logo = loadAssetLogo(c, spec.id);
-        if (logo != null) {
-            float maxW = w * 0.80f;
-            float maxH = h * 0.58f;
-            float scale = Math.min(maxW / Math.max(1f, logo.getWidth()), maxH / Math.max(1f, logo.getHeight()));
-            float dw = logo.getWidth() * scale;
-            float dh = logo.getHeight() * scale;
-            android.graphics.RectF dst = new android.graphics.RectF(
-                    cx - dw * 0.5f, cy - dh * 0.5f, cx + dw * 0.5f, cy + dh * 0.5f);
-            Paint imgP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            int subtleTint = blendColor(0xFFFFFFFF, c0, 0.24f);
-            imgP.setColorFilter(new android.graphics.PorterDuffColorFilter(subtleTint, android.graphics.PorterDuff.Mode.SRC_ATOP));
-            cv.drawBitmap(logo, null, dst, imgP);
-            logo.recycle();
-        } else {
-            drawConsoleLogo(cv, spec, cx, cy, r);
+        boolean drewCover = false;
+        if (game != null && game.coverPath != null && !game.coverPath.isEmpty()) {
+            try {
+                java.io.File f = new java.io.File(game.coverPath);
+                if (f.isFile()) {
+                    Bitmap raw = android.graphics.BitmapFactory.decodeFile(game.coverPath);
+                    if (raw != null) {
+                        int rw = raw.getWidth();
+                        int rh = raw.getHeight();
+                        if (rw > 0 && rh > 0) {
+                            // CENTER_CROP para preencher o orbe inteiro sem distorcer a capa
+                            int side = Math.min(rw, rh);
+                            int sx = (rw - side) / 2;
+                            int sy = Math.max(0, (rh - side) / 3); // prioriza a parte superior/central da capa
+                            if (sy + side > rh) sy = (rh - side) / 2;
+                            android.graphics.Rect src = new android.graphics.Rect(sx, sy, sx + side, sy + side);
+                            android.graphics.RectF dst = new android.graphics.RectF(cx - r, cy - r, cx + r, cy + r);
+                            Paint imgP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                            cv.drawBitmap(raw, src, dst, imgP);
+                            drewCover = true;
+                        }
+                        raw.recycle();
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
         }
 
-        // Luz ambiente superior bem discreta (estetica PS5 minimalista, sem bolha exagerada)
+        if (!drewCover && game != null) {
+            // Fallback elegante com titulo do jogo centralizado no orbe
+            Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tp.setColor(0xFFF4F8FF);
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setTextSize(30f);
+            tp.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            String t = game.title != null ? game.title : "";
+            if (t.length() > 18) t = t.substring(0, 17) + "…";
+            cv.drawText(t, cx, cy + 10f, tp);
+        }
+
+        // Vinheta esferica 3D nas bordas para fundir a capa ao orbe do frontend
+        Paint vig = new Paint(Paint.ANTI_ALIAS_FLAG);
+        vig.setShader(new android.graphics.RadialGradient(cx, cy, r,
+                new int[]{0x00000000, 0x16060C18, 0x7A050A16},
+                new float[]{0.52f, 0.78f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy, r, vig);
+
+        // Brilho especular Aero no topo do orbe (mesma estetica dos orbes de console)
         Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gloss.setShader(new android.graphics.LinearGradient(0, cy - r, 0, cy - r * 0.15f,
-                0x1AFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+        gloss.setShader(new android.graphics.LinearGradient(0, cy - r, 0, cy - r * 0.05f,
+                0x34FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
         cv.drawCircle(cx, cy, r, gloss);
         cv.restoreToCount(save);
 
-        // Aro fino acetinado discreto
-        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        rim.setStyle(Paint.Style.STROKE);
-        rim.setStrokeWidth(2.6f);
-        rim.setColor(0x3CFFFFFF);
-        cv.drawCircle(cx, cy, r - 1.2f, rim);
-
-        BADGE_CACHE.put(spec.id, bmp);
         return bmp;
     }
 
@@ -549,6 +1061,12 @@ public final class Platforms {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    /** Cor principal saturada do orbe da plataforma (usada tambem para o tint radial do fundo). */
+    public static int orbAccentColor(Spec spec) {
+        int[] cols = aeroColors(spec != null ? spec.id : null);
+        return boostSaturation(cols[0], 1.24f);
     }
 
     private static int boostSaturation(int color, float factor) {

@@ -33,9 +33,23 @@ final class TasksTab implements LauncherActivity.Tab {
         root.addView(status, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 10, 2, 4));
 
         ScrollView sv = new ScrollView(a);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sv.setClipToPadding(false);
+        sv.setClipChildren(false);
+        LinearLayout scrollCol = Ui.vbox(a);
+        scrollCol.setClipChildren(false);
+        scrollCol.setClipToPadding(false);
+        scrollCol.setPadding(Ui.dp(a, 2), Ui.dp(a, 2), Ui.dp(a, 2), Ui.dp(a, 58));
+
         list = Ui.vbox(a);
-        sv.addView(list);
-        root.addView(sv, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
+        list.setBackground(Ui.filledCardBg(a, 14));
+        list.setClipChildren(false);
+        list.setClipToPadding(false);
+        int lp = Ui.dp(a, 6);
+        list.setPadding(lp, lp, lp, lp);
+        scrollCol.addView(list, Ui.lp(Ui.MATCH, Ui.WRAP));
+        sv.addView(scrollCol, Ui.lp(Ui.MATCH, Ui.WRAP));
+        root.addView(Ui.fadingEdgesWrap(a, sv, 0, 58), new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
     }
 
     @Override
@@ -55,9 +69,10 @@ final class TasksTab implements LauncherActivity.Tab {
     void refresh() {
         if (!Sh.ready()) {
             list.removeAllViews();
+            list.setVisibility(View.VISIBLE);
             boolean alive = Sh.binderAlive();
             status.setText(alive
-                    ? "O Shizuku esta ativo, mas precisa autorizar o Thor Macro."
+                    ? "O Shizuku está ativo, mas precisa autorizar o Orb."
                     : "Shizuku desligado. Ative-o para ver e fechar os apps abertos.");
             list.addView(Ui.button(a, alive ? "AUTORIZAR SHIZUKU" : "IR PARA AJUSTES", v -> {
                 if (Sh.binderAlive()) Sh.requestPermission();
@@ -89,13 +104,15 @@ final class TasksTab implements LauncherActivity.Tab {
         list.removeAllViews();
         lastTasks = ts;
         status.setText(ts.isEmpty() ? "Nenhum app aberto." : ts.size() + " app(s) aberto(s)");
-        for (Tasks.T t : ts) {
-            list.addView(row(t, bottom), Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 6));
+        list.setVisibility(ts.isEmpty() ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < ts.size(); i++) {
+            if (i > 0) list.addView(Ui.settingsDivider(a));
+            list.addView(row(ts.get(i), bottom), Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 2, 0, 2));
         }
     }
 
     private View row(Tasks.T t, int bottom) {
-        // Linha: [ X grande ] [ corpo clicavel (abre o app) ] [ MOVER (se estiver em outra tela) ]
+        // Linha dentro do card preenchido: [ X grande ] [ corpo clicavel ] [ MOVER ]
         LinearLayout r = Ui.hbox(a);
         r.setClipChildren(false);
 
@@ -103,25 +120,27 @@ final class TasksTab implements LauncherActivity.Tab {
         x.setTextSize(20);
         x.setPadding(0, 0, 0, 0);
         x.setGravity(android.view.Gravity.CENTER);
-        r.addView(x, Ui.margins(new LinearLayout.LayoutParams(Ui.dp(a, 58), Ui.dp(a, 58)), a, 0, 0, 6, 0));
+        r.addView(x, Ui.margins(new LinearLayout.LayoutParams(Ui.dp(a, 54), Ui.dp(a, 54)), a, 2, 2, 6, 2));
 
         LinearLayout body = Ui.hbox(a);
-        body.setBackground(Ui.cardBg(a));
+        body.setBackground(Ui.outerGlowOnlyBg(a, 10));
         body.setFocusable(true);
         body.setClickable(true);
         body.setOnClickListener(v -> {
             UiSound.select();
             go(t, bottom);
         });
-        int p = Ui.dp(a, 10);
+        int p = Ui.dp(a, 8);
         body.setPadding(p, p, p, p);
 
         ImageView iv = new ImageView(a);
         iv.setImageBitmap(Apps.iconBitmap(a, t.pkg));
+        Ui.roundClip(iv, 9);
         body.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 38), Ui.dp(a, 38)));
 
         LinearLayout info = Ui.vbox(a);
         TextView name = Ui.text(a, Apps.label(a, t.pkg), 9, Ui.C0);
+        name.setTypeface(Ui.fontBold);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(name);

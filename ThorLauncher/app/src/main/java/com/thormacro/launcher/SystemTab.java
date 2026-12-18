@@ -1,7 +1,6 @@
 package com.thormacro.launcher;
 
 import android.Manifest;
-import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -15,8 +14,9 @@ import android.widget.TextView;
 final class SystemTab {
     private final LauncherActivity a;
     private View anchor;
+    private View automoveDiv, shizukuHeader, szGroup, powerHeader, powerGroup;
     private TextView szStatus, about;
-    private Ui.SwitchRow overlayRow, automoveRow, soundsRow, animsRow;
+    private Ui.SwitchRow overlayRow, automoveRow, soundsRow, animsRow, advancedRow;
 
     SystemTab(LauncherActivity a) {
         this.a = a;
@@ -27,9 +27,10 @@ final class SystemTab {
         col.addView(Ui.settingsHeader(a, "LAUNCHER"), Ui.lp(Ui.MATCH, Ui.WRAP));
         LinearLayout group = Ui.settingsGroup(a);
 
-        overlayRow = Ui.switchRow(a, "Barra flutuante", "Game Companion (Guia e Tradução)", this::toggleOverlay);
+        overlayRow = Ui.switchRow(a, "Barra flutuante", "Mostra botão de guia ao abrir um jogo", this::toggleOverlay);
         group.addView(overlayRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
-        group.addView(Ui.settingsDivider(a));
+        automoveDiv = Ui.settingsDivider(a);
+        group.addView(automoveDiv);
 
         automoveRow = Ui.switchRow(a, "Trazer apps para baixo", "Move automaticamente para a tela inferior", () -> {
             Prefs.putBool(a, Prefs.AUTOMOVE, !Prefs.getBool(a, Prefs.AUTOMOVE, true));
@@ -56,6 +57,14 @@ final class SystemTab {
         group.addView(animsRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
         group.addView(Ui.settingsDivider(a));
 
+        advancedRow = Ui.switchRow(a, "Modo avançado", "Recursos com Shizuku (Tasks, conectividade, energia)", () -> {
+            boolean next = !Prefs.isAdvancedMode(a);
+            Prefs.putBool(a, Prefs.ADVANCED_MODE, next);
+            a.onAdvancedModeChanged();
+        });
+        group.addView(advancedRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
+        group.addView(Ui.settingsDivider(a));
+
         group.addView(Ui.actionRow(a, "Definir launcher padrão", null,
                 v -> a.openSettings(Settings.ACTION_HOME_SETTINGS)), Ui.lp(Ui.MATCH, Ui.WRAP));
 
@@ -64,14 +73,15 @@ final class SystemTab {
 
     /** Grupos SHIZUKU, ATALHOS DO ANDROID, ENERGIA e SOBRE. */
     void buildSystemGroups(LinearLayout col) {
-        // ---- Shizuku e Permissoes
-        TextView shizukuHeader = Ui.settingsHeader(a, "SHIZUKU E PERMISSÕES");
+        // ---- Shizuku e Permissoes (somente Modo Avancado)
+        shizukuHeader = Ui.settingsHeader(a, "SHIZUKU E PERMISSÕES");
         anchor = shizukuHeader;
         col.addView(shizukuHeader, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        LinearLayout szGroup = Ui.settingsGroup(a);
+        LinearLayout szG = Ui.settingsGroup(a);
+        szGroup = szG;
         szStatus = Ui.text(a, "", 7.8f, Ui.C1);
-        szGroup.addView(szStatus, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 10, 6, 10, 6));
+        szG.addView(szStatus, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 10, 6, 10, 6));
 
         LinearLayout r1 = Ui.hbox(a);
         r1.addView(Ui.button(a, "AUTORIZAR", v -> {
@@ -80,15 +90,15 @@ final class SystemTab {
         }), Ui.margins(Ui.lpw(1), a, 4, 2, 4, 6));
         r1.addView(Ui.button(a, "ABRIR SHIZUKU", v -> a.launchPackage(Sh.SHIZUKU_PKG)),
                 Ui.margins(Ui.lpw(1), a, 4, 2, 4, 6));
-        szGroup.addView(r1, Ui.lp(Ui.MATCH, Ui.WRAP));
+        szG.addView(r1, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        szGroup.addView(Ui.settingsDivider(a));
-        szGroup.addView(Ui.actionRow(a, "Ligar depuração sem fio", "Ativa ADB Wi-Fi para iniciar o Shizuku",
+        szG.addView(Ui.settingsDivider(a));
+        szG.addView(Ui.actionRow(a, "Ligar depuração sem fio", "Ativa ADB Wi-Fi para iniciar o Shizuku",
                 v -> enableWirelessAdb()), Ui.lp(Ui.MATCH, Ui.WRAP));
-        szGroup.addView(Ui.settingsDivider(a));
-        szGroup.addView(Ui.actionRow(a, "Configurar permissões", "Concede todas as permissões via Shizuku",
+        szG.addView(Ui.settingsDivider(a));
+        szG.addView(Ui.actionRow(a, "Configurar permissões", "Concede todas as permissões via Shizuku",
                 v -> setupPermissions()), Ui.lp(Ui.MATCH, Ui.WRAP));
-        col.addView(szGroup, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
+        col.addView(szG, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
 
         // ---- Atalhos do Android
         col.addView(Ui.settingsHeader(a, "ANDROID"), Ui.lp(Ui.MATCH, Ui.WRAP));
@@ -118,10 +128,12 @@ final class SystemTab {
         }
         col.addView(androidGroup, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
 
-        // ---- Energia
-        col.addView(Ui.settingsHeader(a, "ENERGIA"), Ui.lp(Ui.MATCH, Ui.WRAP));
-        LinearLayout powerGroup = Ui.settingsGroup(a);
-        powerGroup.setPadding(ap, ap, ap, ap);
+        // ---- Energia (somente Modo Avancado)
+        powerHeader = Ui.settingsHeader(a, "ENERGIA");
+        col.addView(powerHeader, Ui.lp(Ui.MATCH, Ui.WRAP));
+        LinearLayout pGroup = Ui.settingsGroup(a);
+        powerGroup = pGroup;
+        pGroup.setPadding(ap, ap, ap, ap);
         LinearLayout r2 = Ui.hbox(a);
         r2.addView(Ui.button(a, "TELA\nOFF", v -> {
             if (a.requireShizuku()) Sh.exec("input keyevent 223", null);
@@ -130,8 +142,8 @@ final class SystemTab {
                 Ui.margins(Ui.lpw(1), a, 3));
         r2.addView(Ui.button(a, "DESLI-\nGAR", v -> power("Desligar o aparelho?", "svc power shutdown")),
                 Ui.margins(Ui.lpw(1), a, 3));
-        powerGroup.addView(r2, Ui.lp(Ui.MATCH, Ui.WRAP));
-        col.addView(powerGroup, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
+        pGroup.addView(r2, Ui.lp(Ui.MATCH, Ui.WRAP));
+        col.addView(pGroup, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
 
         // ---- Sobre
         col.addView(Ui.settingsHeader(a, "SOBRE"), Ui.lp(Ui.MATCH, Ui.WRAP));
@@ -144,7 +156,18 @@ final class SystemTab {
     }
 
     void refresh() {
-        if (szStatus != null) {
+        boolean adv = Prefs.isAdvancedMode(a);
+        int advVis = adv ? View.VISIBLE : View.GONE;
+        if (automoveDiv != null) automoveDiv.setVisibility(advVis);
+        if (automoveRow != null) automoveRow.view.setVisibility(advVis);
+        if (shizukuHeader != null) shizukuHeader.setVisibility(advVis);
+        if (szGroup != null) szGroup.setVisibility(advVis);
+        if (powerHeader != null) powerHeader.setVisibility(advVis);
+        if (powerGroup != null) powerGroup.setVisibility(advVis);
+        if (overlayRow != null) {
+            overlayRow.setSubtitle(adv ? "Botão de guia e tradução ao abrir um jogo" : "Mostra botão de guia ao abrir um jogo");
+        }
+        if (szStatus != null && adv) {
             if (Sh.ready()) {
                 szStatus.setText("Status: Ativo e autorizado");
             } else if (Sh.binderAlive()) {
@@ -153,18 +176,19 @@ final class SystemTab {
                 szStatus.setText("Status: Desligado.\n1) Ligue a depuração sem fio  2) Abra o Shizuku e toque em Iniciar.");
             }
         }
-        if (overlayRow != null) overlayRow.setChecked(OverlayService.running);
+        if (overlayRow != null) overlayRow.setChecked(Prefs.getBool(a, Prefs.OVERLAY, false));
         if (automoveRow != null) automoveRow.setChecked(Prefs.getBool(a, Prefs.AUTOMOVE, true));
         if (soundsRow != null) soundsRow.setChecked(Prefs.getBool(a, Prefs.UI_SOUNDS, true));
         if (animsRow != null) animsRow.setChecked(Prefs.getBool(a, Prefs.UI_ANIMATIONS, true));
+        if (advancedRow != null) advancedRow.setChecked(adv);
         if (about != null) {
             String ver = "?";
             try {
                 ver = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
             } catch (Throwable ignored) {
             }
-            about.setText("Thor Macro Launcher v" + ver + "  •  Display " + a.myDisplayId()
-                    + "\nB: ok | A: voltar | X: avisos | Y: menu | L1/R1: dock | LT/RT: sub-abas | Sel.: editar");
+            about.setText("Orb v" + ver + "  •  Display " + a.myDisplayId()
+                    + "\nB: ok | A: voltar | Y: menu | L1/R1: dock | LT/RT: sub-abas | Start: configs | Sel.: editar");
         }
     }
 
@@ -197,14 +221,12 @@ final class SystemTab {
     private void setupPermissions() {
         if (!a.requireShizuku()) return;
         String p = a.getPackageName();
-        String listener = new ComponentName(a, NotifListener.class).flattenToString();
         String s = "echo '> Configuracoes seguras (botao de depuracao sem fio)'; pm grant " + p + " android.permission.WRITE_SECURE_SETTINGS 2>&1\n"
                 + "echo '> Modificar configuracoes (brilho/rotacao/volume)'; appops set " + p + " WRITE_SETTINGS allow 2>&1\n"
                 + "echo '> Sobrepor apps (barra flutuante)'; appops set " + p + " SYSTEM_ALERT_WINDOW allow 2>&1\n"
                 + "echo '> Acesso a arquivos (ROMs interno/microSD)'; appops set " + p + " MANAGE_EXTERNAL_STORAGE allow 2>&1\n"
                 + "echo '> Mostrar notificacoes'; pm grant " + p + " android.permission.POST_NOTIFICATIONS 2>&1\n"
                 + "echo '> Nome da rede Wi-Fi'; pm grant " + p + " android.permission.ACCESS_FINE_LOCATION 2>&1\n"
-                + "echo '> Ler notificacoes (botao X)'; cmd notification allow_listener " + Sh.q(listener) + " 2>&1\n"
                 + "echo '> Sem restricao de bateria'; cmd deviceidle whitelist +" + p + " 2>&1\n"
                 + "echo '> Shizuku: permite iniciar no boot'; pm grant " + Sh.SHIZUKU_PKG + " android.permission.WRITE_SECURE_SETTINGS 2>&1\n"
                 + "echo; echo 'Pronto.'";
@@ -215,16 +237,16 @@ final class SystemTab {
     }
 
     private void toggleOverlay() {
-        if (OverlayService.running) {
-            OverlayService.stop(a);
+        if (Prefs.getBool(a, Prefs.OVERLAY, false)) {
             Prefs.putBool(a, Prefs.OVERLAY, false);
-            Sh.later(this::refresh, 300);
+            if (OverlayService.running) OverlayService.stop(a);
+            refresh();
             return;
         }
         if (!Settings.canDrawOverlays(a)) {
             if (Sh.ready()) {
                 Sh.exec("appops set " + a.getPackageName() + " SYSTEM_ALERT_WINDOW allow", r -> Sh.later(() -> {
-                    if (Settings.canDrawOverlays(a)) startOverlay();
+                    if (Settings.canDrawOverlays(a)) enableOverlayPref();
                     else Ui.toast(a, "Nao foi possivel liberar a sobreposicao");
                 }, 300));
             } else {
@@ -233,12 +255,11 @@ final class SystemTab {
             }
             return;
         }
-        startOverlay();
+        enableOverlayPref();
     }
 
-    private void startOverlay() {
+    private void enableOverlayPref() {
         Prefs.putBool(a, Prefs.OVERLAY, true);
-        OverlayService.start(a);
-        Sh.later(this::refresh, 500);
+        refresh();
     }
 }

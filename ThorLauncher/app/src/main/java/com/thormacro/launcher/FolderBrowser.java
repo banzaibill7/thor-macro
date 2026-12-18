@@ -72,21 +72,21 @@ public final class FolderBrowser {
                 ? new File(startPath)
                 : (roots.isEmpty() ? Environment.getExternalStorageDirectory() : roots.values().iterator().next());
 
-        LinearLayout panel = Ui.vbox(a);
-        panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 4));
-        int pad = Ui.dp(a, 10);
-        panel.setPadding(pad, pad, pad, pad);
+        LinearLayout panel = Ui.dialogPanel(a);
 
-        panel.addView(Ui.text(a, title, 9, Ui.C0), Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 4));
-        TextView pathView = Ui.text(a, "", 7, Ui.C1);
+        TextView head = Ui.text(a, title, 9.5f, Ui.C0);
+        head.setTypeface(Ui.fontBold);
+        panel.addView(head, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 4));
+        TextView pathView = Ui.text(a, "", 7.2f, Ui.C1);
         pathView.setMaxLines(2);
         pathView.setEllipsize(TextUtils.TruncateAt.START);
-        panel.addView(pathView, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 6));
+        panel.addView(pathView, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
 
         // Botoes rapidos de unidade (INTERNO / MICROSD)
         LinearLayout rootRow = Ui.hbox(a);
         final File[] cur = {initial};
         ScrollView sv = new ScrollView(a);
+        sv.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
         LinearLayout list = Ui.vbox(a);
         sv.addView(list);
 
@@ -107,14 +107,11 @@ public final class FolderBrowser {
         }
 
         int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.50f);
-        panel.addView(sv, Ui.lp(Ui.MATCH, maxH));
+        panel.addView(Ui.fadingEdgesWrap(a, sv, 6, 10), Ui.lp(Ui.MATCH, maxH));
 
-        final Dialog d = new Dialog(a);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setContentView(panel);
+        final Dialog d = Ui.createDialog(a, panel);
         Window w = d.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             int screenW = a.getResources().getDisplayMetrics().widthPixels;
             w.setLayout(Math.min(Ui.dp(a, 440), (int) (screenW * 0.94f)), Ui.WRAP);
         }
@@ -161,7 +158,7 @@ public final class FolderBrowser {
                         Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 10, 4, 10));
             } else {
                 for (File sub : dirs) {
-                    TextView b = Ui.button(a, "> " + sub.getName(), v -> {
+                    TextView b = Ui.button(a, "›  " + sub.getName(), v -> {
                         cur[0] = sub;
                         renderRef[0].run();
                     });

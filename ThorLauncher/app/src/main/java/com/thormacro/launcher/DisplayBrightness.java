@@ -68,6 +68,10 @@ public final class DisplayBrightness {
 
     /** Retorna brilho atual em 0..100 (ou -1 se nao conseguiu ler). */
     public static int getPercent(Context c, int displayId) {
+        if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+            int raw = Settings.System.getInt(c.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+            return Math.max(0, Math.min(100, Math.round(raw * 100f / 255f)));
+        }
         if (ensureProxy()) {
             try {
                 Object v = mGet.invoke(dmProxy, displayId);
@@ -90,6 +94,24 @@ public final class DisplayBrightness {
     /** Define o brilho do display em 0..100. temporary=true enquanto arrasta o slider. */
     public static boolean setPercent(Context c, int displayId, int percent, boolean temporary) {
         int p = Math.max(0, Math.min(100, percent));
+        int raw255 = Math.max(1, Math.round(p * 255f / 100f));
+        if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+            try {
+                if (Settings.System.canWrite(c)) {
+                    Settings.System.putInt(c.getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                    Settings.System.putInt(c.getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS, raw255);
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (!temporary && Sh.ready()) {
+                Sh.exec("settings put system screen_brightness_mode 0 && settings put system screen_brightness " + raw255, null);
+                return true;
+            }
+        }
         float f = p <= 0 ? 0.0f : Math.max(0.01f, p / 100f);
         boolean ok = false;
         if (ensureProxy()) {
@@ -101,8 +123,7 @@ public final class DisplayBrightness {
                 reset();
             }
         }
-        if (!temporary) {
-            int raw255 = Math.round(p * 255f / 100f);
+        if (!temporary && displayId != android.view.Display.DEFAULT_DISPLAY) {
             try {
                 if (Settings.System.canWrite(c)) {
                     Settings.System.putInt(c.getContentResolver(), SUB_BRIGHT_KEY, raw255);

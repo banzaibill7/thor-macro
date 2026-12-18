@@ -169,10 +169,11 @@ public class OverlayService extends Service {
         c.stopService(new Intent(c, OverlayService.class));
     }
 
-    /** Mostra o companion automaticamente ao abrir um jogo de plataforma ou jogo Android. */
+    /** Mostra o companion automaticamente ao abrir um jogo se o toggle de barra flutuante estiver ligado. */
     public static void showForGame(Context c, String gameTitle, String platformName) {
+        if (!Prefs.getBool(c, Prefs.OVERLAY, false)) return;
         if (!Settings.canDrawOverlays(c)) return;
-        if (!running) autoShown = true;
+        autoShown = true;
         Intent i = new Intent(c, OverlayService.class)
                 .setAction(ACTION_SHOW_GAME)
                 .putExtra(EXTRA_GAME, gameTitle != null ? gameTitle : "")
@@ -183,14 +184,12 @@ public class OverlayService extends Service {
         }
     }
 
-    /** Esconde o companion ao voltar pro launcher se ele foi aberto automaticamente para um jogo. */
+    /** Esconde o companion ao voltar pro frontend (ele so deve aparecer sobre jogos). */
     public static void hideIfAuto(Context c) {
         if (!running) return;
-        if (autoShown && !Prefs.getBool(c, Prefs.OVERLAY, false)) {
-            try {
-                c.startService(new Intent(c, OverlayService.class).setAction(ACTION_HIDE_AUTO));
-            } catch (Throwable ignored) {
-            }
+        try {
+            c.startService(new Intent(c, OverlayService.class).setAction(ACTION_HIDE_AUTO));
+        } catch (Throwable ignored) {
         }
     }
 
@@ -211,7 +210,7 @@ public class OverlayService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Thor Macro Companion")
+                .setContentTitle("Orb Companion")
                 .setContentText("Companion ativo sobre jogos")
                 .setContentIntent(pi)
                 .setOngoing(true)
@@ -228,10 +227,8 @@ public class OverlayService extends Service {
                 closeTranslationOverlay();
                 closeGuidePopup();
                 closeDropdown();
-                if (!Prefs.getBool(this, Prefs.OVERLAY, false)) {
-                    stopSelf();
-                    return START_NOT_STICKY;
-                }
+                stopSelf();
+                return START_NOT_STICKY;
             } else if (ACTION_SHOW_GAME.equals(act)) {
                 String g = intent.getStringExtra(EXTRA_GAME);
                 String p = intent.getStringExtra(EXTRA_PLATFORM);
@@ -282,8 +279,13 @@ public class OverlayService extends Service {
             d = dm.getDisplay(Display.DEFAULT_DISPLAY);
             displayId = Display.DEFAULT_DISPLAY;
         }
-        wc = createDisplayContext(d).createWindowContext(
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+        Context dc = createDisplayContext(d);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            wc = dc.createWindowContext(
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+        } else {
+            wc = dc;
+        }
         Ui.init(wc);
         wm = wc.getSystemService(WindowManager.class);
 
@@ -299,7 +301,9 @@ public class OverlayService extends Service {
                 PixelFormat.TRANSLUCENT);
         handleLp.gravity = Gravity.TOP | Gravity.END;
         handleLp.x = 0;
-        handleLp.y = Prefs.getInt(this, "ov_y", Ui.dp(wc, 140));
+        int screenH = wc.getResources().getDisplayMetrics().heightPixels;
+        int savedY = Prefs.getInt(this, "ov_y", Math.round(screenH * 0.30f));
+        handleLp.y = Math.max(Ui.dp(wc, 24), Math.min(Math.max(Ui.dp(wc, 40), screenH - Ui.dp(wc, 80)), savedY));
         try {
             wm.addView(handleView, handleLp);
         } catch (Throwable t) {
@@ -329,10 +333,12 @@ public class OverlayService extends Service {
         int pad = Ui.dp(wc, 6);
         menu.setPadding(pad, pad, pad, pad);
 
-        menu.addView(dropdownItem("Traducao", v -> {
-            closeDropdown();
-            startScreenTranslation(false);
-        }), Ui.margins(Ui.lp(Ui.dp(wc, 138), Ui.WRAP), wc, 0, 0, 0, 4));
+        if (Prefs.isAdvancedMode(this)) {
+            menu.addView(dropdownItem("Traducao", v -> {
+                closeDropdown();
+                startScreenTranslation(false);
+            }), Ui.margins(Ui.lp(Ui.dp(wc, 138), Ui.WRAP), wc, 0, 0, 0, 4));
+        }
 
         menu.addView(dropdownItem("Guia", v -> {
             closeDropdown();

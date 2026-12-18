@@ -1,14 +1,31 @@
 package com.thormacro.launcher;
 
+import android.app.Activity;
 import android.app.ActivityOptions;
 import android.content.Context;
 import android.hardware.display.DisplayManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
 
-/** Descobre qual e a tela de baixo (display secundario) do Thor. */
+/** Descobre qual e a tela de baixo (display secundario) do Thor e abstrai displays em qualquer Android. */
 public final class DisplayUtil {
     private DisplayUtil() {}
+
+    /** Display atual da Activity (compativel com Android 8..15). */
+    @SuppressWarnings("deprecation")
+    public static Display currentDisplay(Activity a) {
+        if (a == null) return null;
+        if (Build.VERSION.SDK_INT >= 30) {
+            return a.getDisplay();
+        }
+        return a.getWindowManager() != null ? a.getWindowManager().getDefaultDisplay() : null;
+    }
+
+    /** True se o aparelho possui tela secundaria ativa (ex: AYN Thor). */
+    public static boolean isDualScreen(Context c) {
+        return bottomDisplayId(c) > 0;
+    }
 
     /** Retorna o id do display da tela de baixo, ou -1 se nao houver. */
     public static int bottomDisplayId(Context c) {

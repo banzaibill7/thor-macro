@@ -62,8 +62,13 @@ final class PlatformsView {
     private final LinearLayoutManager carouselLm;
     private final PlatAdapter platAdapter = new PlatAdapter();
     private final LinearLayout emptyBox;
+    private final TextView platTitleTxt;
+    private final TextView platSubTxt;
     private final List<Platforms.Spec> enabledSpecs = new ArrayList<>();
     private final Map<String, Integer> gameCounts = new HashMap<>();
+    private Platforms.Spec pinnedSpec;
+    private RomStore.Game pinnedGame;
+    private Bitmap pinnedOrbBmp;
     private int cardWidthPx;
     private int centeredPos = 0;
     private boolean touchScrolled;
@@ -72,6 +77,9 @@ final class PlatformsView {
     private View floatingCard;
     private int floatingPos = -1;
     private float floatAmpY, floatAmpX;
+    private final Handler tintHandler = new Handler(Looper.getMainLooper());
+    private int lastTintPos = -1;
+    private final Runnable applyTintRunnable = this::applyCurrentOrbTint;
 
     // ---------- Nivel 2: Jogos da Plataforma ----------
     private final FrameLayout gamesPane;
@@ -79,7 +87,8 @@ final class PlatformsView {
     private final View bgScrim;
     private final TextView scrapeBanner;
     private final RecyclerView gamesList;
-    private final int gridCols;
+    private final StaggeredGridLayoutManager gamesLm;
+    private int gridCols;
     private int colWidthPx;
     private final Map<String, Float> coverRatios = new HashMap<>();
     private final GameAdapter gameAdapter = new GameAdapter();
@@ -108,11 +117,116 @@ final class PlatformsView {
 
         cardWidthPx = Ui.dp(a, 212);
         carousel = new RecyclerView(a) {
+            private final android.graphics.Paint occludePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.RectF occludeRect = new android.graphics.RectF();
+            private final List<View> zOrder = new ArrayList<>();
+            {
+                occludePaint.setColor(0xFF000000);
+                occludePaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+            }
+
             @Override
             protected boolean onRequestFocusInDescendants(int direction, android.graphics.Rect previouslyFocusedRect) {
                 RecyclerView.ViewHolder vh = findViewHolderForAdapterPosition(centeredPos);
                 if (vh != null && vh.itemView.requestFocus()) return true;
                 return super.onRequestFocusInDescendants(direction, previouslyFocusedRect);
+            }
+
+            private final android.graphics.Paint reflFadePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint lightSpotPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint iridAnimPaint = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+            private final android.graphics.Path orbClipPath = new android.graphics.Path();
+            private final android.graphics.RectF iridDst = new android.graphics.RectF();
+            private final android.graphics.RectF lightOval = new android.graphics.RectF();
+            private final Runnable iridTick = this::invalidate;
+
+            @Override
+            protected void dispatchDraw(android.graphics.Canvas canvas) {
+                int count = getChildCount();
+                if (count == 0) {
+                    super.dispatchDraw(canvas);
+                    return;
+                }
+                zOrder.clear();
+                for (int i = 0; i < count; i++) {
+                    View ch = getChildAt(i);
+                    if (ch.getVisibility() == View.VISIBLE && ch.getAlpha() > 0.01f) zOrder.add(ch);
+                }
+                // Ordena do mais distante (menor Z) para o mais proximo (maior Z, central por ultimo)
+                zOrder.sort((v1, v2) -> Float.compare(v1.getZ(), v2.getZ()));
+
+                long drawTime = getDrawingTime();
+                float glowInset = Ui.dp(a, 10);
+
+                // 1) Reflexo curto no espelho d'agua + elipse oval fixa no espelho d'agua (cresce/diminui com a flutuacao!)
+                float centerX = getWidth() * 0.5f;
+                for (int i = 0; i < zOrder.size(); i++) {
+                    View ch = zOrder.get(i);
+                    if (ch instanceof ViewGroup && ((ViewGroup) ch).getChildCount() > 0) {
+                        View card = ((ViewGroup) ch).getChildAt(0);
+                        float cx = ch.getLeft() + ch.getTranslationX() + card.getLeft() + card.getWidth() * 0.5f + card.getTranslationX();
+                        // Altura base ancorada no espelho d'agua (NAO flutua verticalmente com a bolha!)
+                        float baseCy = ch.getTop() + ch.getTranslationY() + card.getTop() + card.getHeight() * 0.5f;
+                        float floatDy = card.getTranslationY(); // positivo = bolha mais perto da agua
+                        float cy = baseCy + floatDy;
+                        float effScale = ch.getScaleX() * card.getScaleX();
+                        float orbR = Math.max(1f, (card.getWidth() * 0.5f - glowInset) * effScale);
+                        float reflScaleY = 0.44f;
+                        float reflTop = baseCy + orbR * 1.06f;
+                        float reflH = orbR * 0.46f;
+                        float l = (float) Math.floor(cx - orbR * 1.40f);
+                        float t = (float) Math.floor(reflTop);
+                        float r = (float) Math.ceil(cx + orbR * 1.40f);
+                        float b = (float) Math.ceil(reflTop + reflH + 8f);
+                        int fSave = canvas.saveLayer(l, t, r, b, null);
+                        canvas.save();
+                        canvas.translate(0f, reflTop + reflScaleY * (cy + orbR));
+                        canvas.scale(1f, -reflScaleY, cx, 0f);
+                        drawChild(canvas, ch, drawTime);
+                        canvas.restore();
+                        reflFadePaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+                        reflFadePaint.setShader(new android.graphics.LinearGradient(0f, reflTop, 0f, reflTop + reflH,
+                                new int[]{0x22000000, 0x0A000000, 0x00000000, 0x00000000},
+                                new float[]{0f, 0.42f, 0.85f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+                        canvas.drawRect(l - 16f, t - 16f, r + 16f, b + 16f, reflFadePaint);
+                        reflFadePaint.setXfermode(null);
+                        reflFadePaint.setShader(null);
+                        canvas.restoreToCount(fSave);
+
+                        // Elipse oval fixa na altura do espelho d'agua:
+                        // - Central mantem tamanho e brilho originais; laterais bem reduzidas e discretas
+                        // - Cresce quando a bolha desce (mais perto da agua) e diminui quando sobe!
+                        int pos = carousel.getChildAdapterPosition(ch);
+                        Platforms.Spec sp = (pos != RecyclerView.NO_POSITION && !isPinnedPos(pos)) ? specAtCarouselPos(pos) : pinnedSpec;
+                        int accentRgb = (sp != null ? Platforms.orbAccentColor(sp) : 0xFF8CD8FF) & 0x00FFFFFF;
+                        float distNorm = Math.min(1f, Math.abs(cx - centerX) / Math.max(1f, cardWidthPx * 1.15f));
+                        float centerWeight = (float) Math.pow(Math.max(0f, 1f - distNorm), 3.8);
+                        float sizeWeight = (float) Math.pow(Math.max(0f, 1f - distNorm), 1.8);
+                        float prox = 1.0f + (floatDy / Math.max(1f, floatAmpY)) * 0.22f; // 0.78x (alto) .. 1.22x (perto da agua)
+                        float spotCy = reflTop + orbR * 0.08f;
+                        float spotScale = 0.38f + 0.62f * sizeWeight;
+                        float spotRx = orbR * 0.60f * prox * spotScale;
+                        float spotRy = Math.max(1.5f, orbR * 0.135f * prox * spotScale);
+                        float opMul = ch.getAlpha() * (0.06f + 0.94f * centerWeight) * (0.86f + 0.14f * prox);
+                        int aCore = Math.min(255, Math.round(opMul * 165f));
+                        int aMid = Math.min(255, Math.round(opMul * 62f));
+                        canvas.save();
+                        canvas.translate(cx, spotCy);
+                        canvas.scale(1f, spotRy / Math.max(1f, spotRx));
+                        lightSpotPaint.setShader(new android.graphics.RadialGradient(0f, 0f, spotRx,
+                                new int[]{(aCore << 24) | 0x00FFFFFF, (aMid << 24) | accentRgb, 0x00000000},
+                                new float[]{0f, 0.48f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+                        canvas.drawCircle(0f, 0f, spotRx, lightSpotPaint);
+                        lightSpotPaint.setShader(null);
+                        canvas.restore();
+                    }
+                }
+
+                // 2) Bolhas principais ordenadas em Z (sem camada iridescente)
+                for (int i = 0; i < zOrder.size(); i++) {
+                    drawChild(canvas, zOrder.get(i), drawTime);
+                }
             }
         };
         carouselLm = new LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false) {
@@ -135,7 +249,21 @@ final class PlatformsView {
 
         carousel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
             int w = r - l;
-            if (w > cardWidthPx) {
+            int h = b - t;
+            if (w <= 0 || h <= 0) return;
+            // Tamanho responsivo para 1:1, 4:3, 3:2, 5:3, 16:9, 20:9 e 21:9 (paisagem ou retrato)
+            int targetCard = Math.round(Math.min(h * 0.62f, w * 0.44f));
+            targetCard = Math.max(Ui.dp(a, 128), Math.min(Ui.dp(a, 230), targetCard));
+            if (Math.abs(targetCard - cardWidthPx) > Ui.dp(a, 4)) {
+                cardWidthPx = targetCard;
+                int side = Math.max(0, (w - cardWidthPx) / 2);
+                carousel.setPadding(side, 0, side, 0);
+                carousel.post(() -> {
+                    platAdapter.notifyDataSetChanged();
+                    carouselLm.scrollToPositionWithOffset(centeredPos, 0);
+                    carousel.post(this::updateCarouselVisuals);
+                });
+            } else if (w > cardWidthPx) {
                 int side = (w - cardWidthPx) / 2;
                 if (carousel.getPaddingLeft() != side) {
                     carousel.setPadding(side, 0, side, 0);
@@ -160,7 +288,8 @@ final class PlatformsView {
         });
 
         FrameLayout body = new FrameLayout(a);
-        body.addView(carousel, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        body.setClipChildren(false);
+        body.addView(Ui.horizontalFadingEdgesWrap(a, carousel, 48), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         emptyBox = Ui.vbox(a);
         emptyBox.setGravity(Gravity.CENTER);
@@ -174,6 +303,12 @@ final class PlatformsView {
         emptyTxt.setGravity(Gravity.CENTER);
         emptyBox.addView(emptyTxt, Ui.lp(Ui.MATCH, Ui.WRAP));
         body.addView(emptyBox, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+
+        // Legenda oculta na estetica limpa Frutiger Aero do Mockup 1
+        platTitleTxt = Ui.text(a, "", 10.5f, Ui.C0);
+        platTitleTxt.setVisibility(View.GONE);
+        platSubTxt = Ui.text(a, "", 7.6f, Ui.C1);
+        platSubTxt.setVisibility(View.GONE);
 
         platPane.addView(body, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
         root.addView(platPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
@@ -195,17 +330,17 @@ final class PlatformsView {
         gridWrap.setClipChildren(false);
         int widthPx = a.getResources().getDisplayMetrics().widthPixels;
         int widthDp = Math.round(widthPx / a.getResources().getDisplayMetrics().density);
-        gridCols = Math.max(4, Math.min(6, widthDp / 112));
-        int gp = Ui.dp(a, 6);
-        int topPad = Ui.dp(a, 34);
-        int botPad = Ui.dp(a, 58);
-        colWidthPx = Math.max(Ui.dp(a, 80), (widthPx - gp * 2 - Ui.dp(a, 20)) / gridCols);
+        gridCols = Math.max(3, Math.min(7, widthDp / 108));
+        int gp = Ui.dp(a, 1);
+        int topPad = Ui.dp(a, 6);
+        int botPad = Ui.dp(a, 24);
+        colWidthPx = Math.max(Ui.dp(a, 80), (widthPx - gp * 2 - Ui.dp(a, 8)) / gridCols);
 
         // Mosaico com mascara real de transparencia (DST_OUT) nas bordas superior e inferior (atras das 3 bolinhas e do dock)
         gamesList = new RecyclerView(a);
-        StaggeredGridLayoutManager sglm = new StaggeredGridLayoutManager(gridCols, StaggeredGridLayoutManager.VERTICAL);
-        sglm.setGapStrategy(StaggeredGridLayoutManager.GAP_HANDLING_NONE);
-        gamesList.setLayoutManager(sglm);
+        gamesLm = new StaggeredGridLayoutManager(gridCols, StaggeredGridLayoutManager.VERTICAL);
+        gamesLm.setGapStrategy(StaggeredGridLayoutManager.GAP_HANDLING_NONE);
+        gamesList.setLayoutManager(gamesLm);
         gamesList.setAdapter(gameAdapter);
         gamesList.setOverScrollMode(View.OVER_SCROLL_NEVER);
         gamesList.setItemAnimator(null);
@@ -215,13 +350,24 @@ final class PlatformsView {
         gamesList.setClipChildren(false);
         gamesList.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
             int avail = (r - l) - gamesList.getPaddingLeft() - gamesList.getPaddingRight();
-            int cw = avail / Math.max(1, gridCols);
-            if (cw > Ui.dp(a, 60) && Math.abs(cw - colWidthPx) > 2) {
+            if (avail <= 0) return;
+            float dens = Math.max(0.5f, a.getResources().getDisplayMetrics().density);
+            int availDp = Math.round(avail / dens);
+            int newCols = Math.max(3, Math.min(7, availDp / 108));
+            int cw = avail / Math.max(1, newCols);
+            if (newCols != gridCols) {
+                gridCols = newCols;
+                colWidthPx = Math.max(Ui.dp(a, 64), cw);
+                gamesList.post(() -> {
+                    gamesLm.setSpanCount(gridCols);
+                    gameAdapter.notifyDataSetChanged();
+                });
+            } else if (cw > Ui.dp(a, 60) && Math.abs(cw - colWidthPx) > 2) {
                 colWidthPx = cw;
                 gamesList.post(gameAdapter::notifyDataSetChanged);
             }
         });
-        gridWrap.addView(Ui.fadingEdgesWrap(a, gamesList, 50, 60), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        gridWrap.addView(Ui.fadingEdgesWrap(a, gamesList, 22, 44), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         emptyGamesTxt = Ui.text(a, "", 8.5f, Ui.C1);
         emptyGamesTxt.setGravity(Gravity.CENTER);
@@ -265,7 +411,7 @@ final class PlatformsView {
         floatAnim.setRepeatMode(android.animation.ValueAnimator.RESTART);
         floatAnim.setInterpolator(new android.view.animation.LinearInterpolator());
         floatAnim.addUpdateListener(anim -> {
-            if (!carouselVisible || openSpec != null || enabledSpecs.isEmpty()) return;
+            if (!carouselVisible || openSpec != null || carouselCount() == 0) return;
             if (floatingCard == null || floatingPos != centeredPos || !floatingCard.isAttachedToWindow()) {
                 View target = findCenteredCard();
                 if (target != floatingCard) {
@@ -306,15 +452,57 @@ final class PlatformsView {
     void setCarouselVisible(boolean visible) {
         carouselVisible = visible;
         syncFloatAnim();
+        if (visible && openSpec == null && carouselCount() > 0) {
+            lastTintPos = -1;
+            scheduleOrbTint(centeredPos);
+        } else {
+            clearOrbTint();
+        }
+    }
+
+    private void applyCurrentOrbTint() {
+        // Fundo perolado Frutiger Aero mantem sua paleta pastel limpa sem tint por orbe
+    }
+
+    private void scheduleOrbTint(int pos) {
+    }
+
+    private void clearOrbTint() {
+        tintHandler.removeCallbacks(applyTintRunnable);
+        lastTintPos = -1;
+        a.setAmbientTint(0);
     }
 
     void syncAnimations() {
         syncFloatAnim();
     }
 
+    private boolean hasPinned() {
+        return pinnedSpec != null && pinnedGame != null;
+    }
+
+    private int carouselCount() {
+        return enabledSpecs.size() + (hasPinned() ? 1 : 0);
+    }
+
+    private boolean isPinnedPos(int pos) {
+        return hasPinned() && pos == 0;
+    }
+
+    private Platforms.Spec specAtCarouselPos(int pos) {
+        int idx = pos - (hasPinned() ? 1 : 0);
+        return (idx >= 0 && idx < enabledSpecs.size()) ? enabledSpecs.get(idx) : null;
+    }
+
+    private int carouselPosForSpec(Platforms.Spec spec) {
+        int idx = enabledSpecs.indexOf(spec);
+        if (idx < 0) return -1;
+        return idx + (hasPinned() ? 1 : 0);
+    }
+
     private void syncFloatAnim() {
         if (floatAnim == null) return;
-        boolean shouldRun = Ui.animationsEnabled && carouselVisible && openSpec == null && !enabledSpecs.isEmpty();
+        boolean shouldRun = Ui.animationsEnabled && carouselVisible && openSpec == null && carouselCount() > 0;
         if (shouldRun) {
             if (!floatAnim.isStarted()) floatAnim.start();
             else if (floatAnim.isPaused()) floatAnim.resume();
@@ -359,7 +547,7 @@ final class PlatformsView {
         } else {
             carousel.post(() -> {
                 updateCarouselVisuals();
-                if (!carousel.isInTouchMode() && !enabledSpecs.isEmpty()) {
+                if (!carousel.isInTouchMode() && carouselCount() > 0) {
                     RecyclerView.ViewHolder vh = carousel.findViewHolderForAdapterPosition(centeredPos);
                     if (vh != null) vh.itemView.requestFocus();
                     else if (carousel.getChildCount() > 0) carousel.getChildAt(0).requestFocus();
@@ -375,22 +563,68 @@ final class PlatformsView {
             if (ids.contains(s.id)) enabledSpecs.add(s);
         }
         final List<Platforms.Spec> snap = new ArrayList<>(enabledSpecs);
+        final String pinPlatId = Prefs.getString(a, Prefs.PINNED_PLAT, "");
+        final String pinRomPath = Prefs.getString(a, Prefs.PINNED_ROM, "");
+        final String pinTitle = Prefs.getString(a, Prefs.PINNED_TITLE, "");
+        final String pinCover = Prefs.getString(a, Prefs.PINNED_COVER, "");
         Sh.bg(() -> {
             Map<String, Integer> counts = new HashMap<>();
+            Platforms.Spec foundPinSpec = null;
+            RomStore.Game foundPinGame = null;
             for (Platforms.Spec s : snap) {
-                counts.put(s.id, RomStore.loadCached(a, s.id).size());
+                List<RomStore.Game> cached = RomStore.loadCached(a, s.id);
+                counts.put(s.id, cached.size());
                 // Pre-carrega todos os orbes em background para eliminar qualquer travada ao girar rapido o carrossel
                 Platforms.badgeBitmap(a, s);
+                if (!pinPlatId.isEmpty() && s.id.equals(pinPlatId) && !pinRomPath.isEmpty()) {
+                    foundPinSpec = s;
+                    for (RomStore.Game g : cached) {
+                        if (pinRomPath.equals(g.path)) {
+                            foundPinGame = g;
+                            break;
+                        }
+                    }
+                }
             }
+            if (foundPinSpec == null && !pinPlatId.isEmpty() && !pinRomPath.isEmpty()) {
+                for (Platforms.Spec s : Platforms.ALL) {
+                    if (s.id.equals(pinPlatId)) {
+                        foundPinSpec = s;
+                        for (RomStore.Game g : RomStore.loadCached(a, s.id)) {
+                            if (pinRomPath.equals(g.path)) {
+                                foundPinGame = g;
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            if (foundPinSpec != null && foundPinGame == null && !pinRomPath.isEmpty()) {
+                RomStore.Game fallback = new RomStore.Game();
+                fallback.title = pinTitle.isEmpty() ? "Jogo" : pinTitle;
+                fallback.path = pinRomPath;
+                fallback.coverPath = pinCover;
+                foundPinGame = fallback;
+            }
+            final Platforms.Spec finalPinSpec = foundPinSpec;
+            final RomStore.Game finalPinGame = foundPinGame;
+            final Bitmap finalPinBmp = (finalPinSpec != null && finalPinGame != null)
+                    ? Platforms.pinnedGameOrbBitmap(a, finalPinSpec, finalPinGame)
+                    : null;
             Sh.main(() -> {
+                pinnedSpec = finalPinSpec;
+                pinnedGame = finalPinGame;
+                pinnedOrbBmp = finalPinBmp;
                 gameCounts.clear();
                 gameCounts.putAll(counts);
                 platAdapter.notifyDataSetChanged();
-                boolean empty = enabledSpecs.isEmpty();
+                int total = carouselCount();
+                boolean empty = total == 0;
                 emptyBox.setVisibility(empty ? View.VISIBLE : View.GONE);
                 carousel.setVisibility(empty ? View.GONE : View.VISIBLE);
                 if (!empty) {
-                    if (centeredPos >= enabledSpecs.size()) centeredPos = enabledSpecs.size() - 1;
+                    if (centeredPos >= total) centeredPos = total - 1;
                     if (centeredPos < 0) centeredPos = 0;
                     carousel.post(() -> {
                         carouselLm.scrollToPositionWithOffset(centeredPos, 0);
@@ -402,9 +636,76 @@ final class PlatformsView {
         });
     }
 
+    /** Fixa um jogo em primeiro lugar no carrossel de plataformas (em formato de orbe com sua capa). */
+    private void pinGame(Platforms.Spec spec, RomStore.Game g) {
+        if (spec == null || g == null) return;
+        Prefs.putString(a, Prefs.PINNED_PLAT, spec.id);
+        Prefs.putString(a, Prefs.PINNED_ROM, g.path != null ? g.path : "");
+        Prefs.putString(a, Prefs.PINNED_TITLE, g.title != null ? g.title : "");
+        Prefs.putString(a, Prefs.PINNED_COVER, g.coverPath != null ? g.coverPath : "");
+        Sh.bg(() -> {
+            Bitmap bmp = Platforms.pinnedGameOrbBitmap(a, spec, g);
+            Sh.main(() -> {
+                pinnedSpec = spec;
+                pinnedGame = g;
+                pinnedOrbBmp = bmp;
+                platAdapter.notifyDataSetChanged();
+                Ui.toast(a, "Fixado no menu: " + g.title);
+            });
+        });
+    }
+
+    /** Remove o jogo fixado do carrossel. */
+    private void unpinGame() {
+        Prefs.putString(a, Prefs.PINNED_PLAT, "");
+        Prefs.putString(a, Prefs.PINNED_ROM, "");
+        Prefs.putString(a, Prefs.PINNED_TITLE, "");
+        Prefs.putString(a, Prefs.PINNED_COVER, "");
+        pinnedSpec = null;
+        pinnedGame = null;
+        pinnedOrbBmp = null;
+        platAdapter.notifyDataSetChanged();
+        int total = carouselCount();
+        if (total > 0) {
+            centeredPos = Math.max(0, Math.min(total - 1, centeredPos));
+            carousel.post(() -> {
+                carouselLm.scrollToPositionWithOffset(centeredPos, 0);
+                carousel.post(this::updateCarouselVisuals);
+            });
+        }
+        Ui.toast(a, "Jogo desafixado do menu");
+    }
+
+    /** Menu rapido do orbe de jogo fixado no carrossel (Y / segurar). */
+    private void showPinnedQuickMenu() {
+        if (!hasPinned()) return;
+        final Platforms.Spec spec = pinnedSpec;
+        final RomStore.Game g = pinnedGame;
+        String[] items = {
+                "JOGAR",
+                "ABRIR " + spec.name,
+                "DESAFIXAR DO MENU"
+        };
+        Ui.menu(a, g.title, items, which -> {
+            switch (which) {
+                case 0:
+                    EmulatorLauncher.launch(a, spec, g);
+                    break;
+                case 1:
+                    openPlatform(spec);
+                    break;
+                case 2:
+                    unpinGame();
+                    break;
+                default:
+                    break;
+            }
+        });
+    }
+
     /** Rola suavemente centralizando exatamente o item alvo no meio da esfera (sem tranco de snap). */
     private void smoothCenterPlatform(int pos) {
-        if (pos < 0 || pos >= enabledSpecs.size()) return;
+        if (pos < 0 || pos >= carouselCount()) return;
         LinearSmoothScroller scroller = new LinearSmoothScroller(a) {
             private final DecelerateInterpolator interp = new DecelerateInterpolator(1.8f);
 
@@ -434,14 +735,15 @@ final class PlatformsView {
     }
 
     private void updateCarouselVisuals() {
-        if (enabledSpecs.isEmpty() || carousel.getWidth() == 0) return;
+        if (carouselCount() == 0 || carousel.getWidth() == 0) return;
         float density = a.getResources().getDisplayMetrics().density;
         float camDist = 7000f * density;
-        // Esfera maior e coesa no centro da tela
-        float radius = cardWidthPx * 1.42f;
-        float stepRad = 0.50f; // ~28.6 graus por item
+        // Esfera responsiva: espalha melhor em telas ultrawide (16:9, 20:9, 21:9) e mantem coesa em 1:1/4:3/retrato
+        int cw = carousel.getWidth();
+        float radius = Math.max(cardWidthPx * 1.38f, Math.min(cw * 0.43f, cardWidthPx * 2.10f));
+        float stepRad = cw > cardWidthPx * 3.4f ? 0.44f : 0.50f;
         float maxRad = 1.48f;  // ~85 graus
-        float arcDrop = Ui.dp(a, 18);
+        float arcDrop = Math.min(Ui.dp(a, 20), Math.round(carousel.getHeight() * 0.055f));
         int centerX = carousel.getWidth() / 2;
         int bestPos = centeredPos;
         float bestDist = Float.MAX_VALUE;
@@ -472,9 +774,16 @@ final class PlatformsView {
             child.setScaleX(scale);
             child.setScaleY(scale);
 
-            // Fade-out longo e suave ate a 3a posicao em cada extremidade (sem empilhamento)
-            float edgeFade = Math.max(0f, Math.min(1f, (3.20f - absSigned) / 1.55f));
-            float alpha = edgeFade * edgeFade * Math.max(0f, (float) Math.pow(Math.max(0f, cosT), 0.75));
+            // Orbes solidos estilo PSP XMB (100% opaco no centro, laterais nitidos com fade-out suave so nas pontas)
+            float edgeFade = Math.max(0f, Math.min(1f, (3.20f - absSigned) / 1.45f));
+            float alpha;
+            if (absSigned < 0.18f) {
+                alpha = 1.0f;
+            } else {
+                float sideT = Math.min(1f, (absSigned - 0.18f) / 0.82f);
+                float baseAlpha = 1.0f - 0.12f * sideT; // 1.0 -> 0.88 mantendo os icones solidos como no PSP
+                alpha = baseAlpha * edgeFade * edgeFade * Math.max(0f, (float) Math.pow(Math.max(0f, cosT), 0.35));
+            }
             child.setAlpha(alpha);
             child.setVisibility(alpha < 0.015f ? View.INVISIBLE : View.VISIBLE);
 
@@ -486,12 +795,14 @@ final class PlatformsView {
             }
         }
         centeredPos = bestPos;
+        scheduleOrbTint(bestPos);
     }
 
     // ==================== ABRIR / FECHAR PLATAFORMA ====================
 
     private void openPlatform(Platforms.Spec spec) {
-        int idx = enabledSpecs.indexOf(spec);
+        clearOrbTint();
+        int idx = carouselPosForSpec(spec);
         if (idx >= 0) centeredPos = idx;
         cartCache.evictAll();
         ssCache.evictAll();
@@ -515,7 +826,7 @@ final class PlatformsView {
         cancelScrape.set(true);
         int restorePos = centeredPos;
         if (openSpec != null) {
-            int idx = enabledSpecs.indexOf(openSpec);
+            int idx = carouselPosForSpec(openSpec);
             if (idx >= 0) restorePos = idx;
         }
         openSpec = null;
@@ -523,7 +834,7 @@ final class PlatformsView {
         gamesPane.setVisibility(View.GONE);
         platPane.setVisibility(View.VISIBLE);
         syncFloatAnim();
-        centeredPos = Math.max(0, Math.min(enabledSpecs.size() - 1, restorePos));
+        centeredPos = Math.max(0, Math.min(Math.max(0, carouselCount() - 1), restorePos));
         final int targetPos = centeredPos;
         platAdapter.notifyDataSetChanged();
         carousel.post(() -> {
@@ -531,6 +842,8 @@ final class PlatformsView {
             carousel.post(() -> {
                 centeredPos = targetPos;
                 updateCarouselVisuals();
+                lastTintPos = -1;
+                scheduleOrbTint(targetPos);
                 if (!carousel.isInTouchMode()) {
                     RecyclerView.ViewHolder vh = carousel.findViewHolderForAdapterPosition(targetPos);
                     if (vh != null) vh.itemView.requestFocus();
@@ -758,8 +1071,13 @@ final class PlatformsView {
     private void showGameMenu(RomStore.Game g) {
         if (openSpec == null) return;
         final Platforms.Spec spec = openSpec;
+        final boolean isPinned = hasPinned()
+                && pinnedSpec.id.equals(spec.id)
+                && pinnedGame.path != null
+                && pinnedGame.path.equals(g.path);
         String[] items = {
                 "JOGAR",
+                isPinned ? "DESAFIXAR DO MENU" : "FIXAR NO MENU",
                 "EMULADOR DESTE JOGO",
                 "BAIXAR CAPA DESTE JOGO",
                 "EMULADOR DA PLATAFORMA"
@@ -770,12 +1088,16 @@ final class PlatformsView {
                     EmulatorLauncher.launch(a, spec, g);
                     break;
                 case 1:
-                    pickEmulator(spec, g);
+                    if (isPinned) unpinGame();
+                    else pinGame(spec, g);
                     break;
                 case 2:
-                    showCoverPicker(spec, g);
+                    pickEmulator(spec, g);
                     break;
                 case 3:
+                    showCoverPicker(spec, g);
+                    break;
+                case 4:
                     pickEmulator(spec, null);
                     break;
                 default:
@@ -795,10 +1117,7 @@ final class PlatformsView {
             a.openScraperSection();
             return;
         }
-        LinearLayout panel = Ui.vbox(a);
-        panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 2));
-        int pad = Ui.dp(a, 12);
-        panel.setPadding(pad, pad, pad, pad);
+        LinearLayout panel = Ui.dialogPanel(a);
 
         TextView title = Ui.text(a, "ESCOLHER CAPA", 10, Ui.C0);
         title.setTypeface(Ui.fontBold);
@@ -890,6 +1209,15 @@ final class PlatformsView {
                             }
                             if (g.screenshotPath != null) ssCache.remove(g.screenshotPath);
                             RomStore.saveCached(a, spec.id, games);
+                            if (hasPinned() && pinnedGame.path != null && pinnedGame.path.equals(g.path)) {
+                                Prefs.putString(a, Prefs.PINNED_COVER, g.coverPath != null ? g.coverPath : "");
+                                Bitmap updatedPin = Platforms.pinnedGameOrbBitmap(a, spec, g);
+                                Sh.main(() -> {
+                                    pinnedGame = g;
+                                    pinnedOrbBmp = updatedPin;
+                                    platAdapter.notifyItemChanged(0);
+                                });
+                            }
                         }
                         Sh.main(() -> {
                             applying.set(false);
@@ -962,26 +1290,15 @@ final class PlatformsView {
 
     /** Permite digitar um nome customizado para buscar no SteamGridDB e escolher qual jogo usar. */
     private void showCoverSearchPrompt(Platforms.Spec spec, RomStore.Game g, Dialog parentPicker) {
-        LinearLayout panel = Ui.vbox(a);
-        panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 2));
-        int pad = Ui.dp(a, 14);
-        panel.setPadding(pad, pad, pad, pad);
+        LinearLayout panel = Ui.dialogPanel(a);
 
         TextView title = Ui.text(a, "BUSCAR JOGO NO STEAMGRIDDB", 9.5f, Ui.C0);
         title.setTypeface(Ui.fontBold);
         panel.addView(title, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 8));
 
-        EditText input = new EditText(a);
-        input.setText(g.cleanName());
+        EditText input = Ui.inputField(a, "Digite o nome do jogo...", g.cleanName(),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setSelection(input.getText().length());
-        input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setTextColor(Ui.C0);
-        input.setHintTextColor(Ui.C1);
-        input.setHint("Digite o nome do jogo...");
-        input.setBackground(Ui.box(a, Ui.C3, Ui.C0, 1));
-        int ip = Ui.dp(a, 10);
-        input.setPadding(ip, ip, ip, ip);
         panel.addView(input, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 10));
 
         final Dialog sd = new Dialog(a);
@@ -1211,48 +1528,35 @@ final class PlatformsView {
 
     private void showPlatformChecklist() {
         Set<String> selected = RomStore.enabledPlatformIds(a);
-        LinearLayout panel = Ui.vbox(a);
-        panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 4));
-        int pad = Ui.dp(a, 12);
-        panel.setPadding(pad, pad, pad, pad);
+        LinearLayout panel = Ui.dialogPanel(a);
 
-        panel.addView(Ui.text(a, "ESCOLHER PLATAFORMAS", 9, Ui.C0),
-                Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 0, 0, 8));
+        TextView title = Ui.text(a, "ESCOLHER PLATAFORMAS", 9.5f, Ui.C0);
+        title.setTypeface(Ui.fontBold);
+        panel.addView(title, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 8));
 
         ScrollView sv = new ScrollView(a);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout list = Ui.vbox(a);
+        list.setBackground(Ui.filledCardBg(a, 12));
+        int lp = Ui.dp(a, 4);
+        list.setPadding(lp, lp, lp, lp);
         sv.addView(list);
-        for (Platforms.Spec s : Platforms.ALL) {
-            TextView b = Ui.button(a, "", null);
-            b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            b.setTextSize(8);
-            b.setSingleLine(true);
-            b.setEllipsize(TextUtils.TruncateAt.END);
-            Runnable sync = () -> {
-                boolean on = selected.contains(s.id);
-                b.setText((on ? "[X] " : "[ ] ") + s.name);
-                b.setSelected(on);
-            };
-            sync.run();
-            b.setOnClickListener(v -> {
+        for (int i = 0; i < Platforms.ALL.size(); i++) {
+            Platforms.Spec s = Platforms.ALL.get(i);
+            if (i > 0) list.addView(Ui.settingsDivider(a));
+            final Ui.SwitchRow[] sr = new Ui.SwitchRow[1];
+            sr[0] = Ui.switchRow(a, s.name, null, () -> {
                 if (!selected.remove(s.id)) selected.add(s.id);
-                sync.run();
+                sr[0].setChecked(selected.contains(s.id));
             });
-            list.addView(b, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 2, 0, 2));
+            sr[0].setCheckedImmediate(selected.contains(s.id));
+            list.addView(sr[0].view, Ui.lp(Ui.MATCH, Ui.WRAP));
         }
 
         int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.56f);
-        panel.addView(sv, Ui.lp(Ui.MATCH, maxH));
+        panel.addView(Ui.fadingEdgesWrap(a, sv, 6, 10), Ui.lp(Ui.MATCH, maxH));
 
-        final Dialog d = new Dialog(a);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setContentView(panel);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int screenW = a.getResources().getDisplayMetrics().widthPixels;
-            w.setLayout(Math.min(Ui.dp(a, 400), (int) (screenW * 0.92f)), Ui.WRAP);
-        }
+        final Dialog d = Ui.createDialog(a, panel);
 
         LinearLayout row = Ui.hbox(a);
         TextView cancel = Ui.button(a, "CANCELAR", v -> d.dismiss());
@@ -1263,7 +1567,7 @@ final class PlatformsView {
         });
         row.addView(cancel, Ui.margins(Ui.lpw(1), a, 0, 0, 4, 0));
         row.addView(save, Ui.margins(Ui.lpw(1), a, 4, 0, 0, 0));
-        panel.addView(row, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 8, 0, 0));
+        panel.addView(row, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 10, 0, 0));
         d.show();
         if (list.getChildCount() > 0) list.getChildAt(0).requestFocus();
     }
@@ -1324,10 +1628,31 @@ final class PlatformsView {
 
         @Override
         public void onBindViewHolder(@NonNull PlatVH h, int pos) {
-            Platforms.Spec s = enabledSpecs.get(pos);
+            boolean pinned = isPinnedPos(pos);
+            Platforms.Spec s = pinned ? pinnedSpec : specAtCarouselPos(pos);
             h.itemView.setVisibility(View.VISIBLE);
-            h.badge.setImageBitmap(Platforms.badgeBitmap(a, s));
+            ViewGroup.LayoutParams slp = h.itemView.getLayoutParams();
+            if (slp != null && slp.width != cardWidthPx) {
+                slp.width = cardWidthPx;
+                h.itemView.setLayoutParams(slp);
+            }
+            if (pinned) {
+                if (pinnedOrbBmp != null && !pinnedOrbBmp.isRecycled()) {
+                    h.badge.setImageBitmap(pinnedOrbBmp);
+                } else if (s != null) {
+                    h.badge.setImageBitmap(Platforms.badgeBitmap(a, s));
+                }
+            } else if (s != null) {
+                h.badge.setImageBitmap(Platforms.badgeBitmap(a, s));
+            }
             View card = ((ViewGroup) h.itemView).getChildAt(0);
+            int tileSize = Math.max(Ui.dp(a, 100), cardWidthPx - Ui.dp(a, 4));
+            ViewGroup.LayoutParams clp = card.getLayoutParams();
+            if (clp != null && (clp.width != tileSize || clp.height != tileSize)) {
+                clp.width = tileSize;
+                clp.height = tileSize;
+                card.setLayoutParams(clp);
+            }
             card.animate().cancel();
             if (card != floatingCard) {
                 card.setTranslationX(0f);
@@ -1367,21 +1692,41 @@ final class PlatformsView {
                 if (p == RecyclerView.NO_POSITION) return;
                 if (p != centeredPos && v.isInTouchMode()) {
                     smoothCenterPlatform(p);
+                } else if (isPinnedPos(p)) {
+                    if (hasPinned()) {
+                        UiSound.select();
+                        EmulatorLauncher.launch(a, pinnedSpec, pinnedGame);
+                    }
                 } else {
-                    UiSound.select();
-                    openPlatform(enabledSpecs.get(p));
+                    Platforms.Spec target = specAtCarouselPos(p);
+                    if (target != null) {
+                        UiSound.select();
+                        openPlatform(target);
+                    }
                 }
             });
             card.setOnLongClickListener(v -> {
                 int p = h.getBindingAdapterPosition();
-                if (p != RecyclerView.NO_POSITION) showPlatformQuickMenu(enabledSpecs.get(p));
+                if (p != RecyclerView.NO_POSITION) {
+                    if (isPinnedPos(p)) showPinnedQuickMenu();
+                    else {
+                        Platforms.Spec target = specAtCarouselPos(p);
+                        if (target != null) showPlatformQuickMenu(target);
+                    }
+                }
                 return true;
             });
             card.setOnKeyListener((v, keyCode, ev) -> {
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                     if (ev.getAction() == KeyEvent.ACTION_UP) {
                         int p = h.getBindingAdapterPosition();
-                        if (p != RecyclerView.NO_POSITION) showPlatformQuickMenu(enabledSpecs.get(p));
+                        if (p != RecyclerView.NO_POSITION) {
+                            if (isPinnedPos(p)) showPinnedQuickMenu();
+                            else {
+                                Platforms.Spec target = specAtCarouselPos(p);
+                                if (target != null) showPlatformQuickMenu(target);
+                            }
+                        }
                     }
                     return true;
                 }
@@ -1391,7 +1736,7 @@ final class PlatformsView {
 
         @Override
         public int getItemCount() {
-            return enabledSpecs.size();
+            return carouselCount();
         }
     }
 
@@ -1820,6 +2165,13 @@ final class PlatformsView {
             float sw = Math.max(1.3f, s * 0.085f);
             strokeP.setStrokeWidth(sw);
 
+            boolean light = Ui.isLightTheme();
+            int strokeCol = light ? 0xFF0D4A9E : 0xFF8CD8FF;
+            int fillCol = light ? 0x440D4A9E : 0x668CD8FF;
+            int coreCol = light ? 0xCC1E3A8A : 0xCCBEEFFF;
+            strokeP.setColor(strokeCol);
+            fillP.setColor(fillCol);
+
             // 3 pinos em cada um dos 4 lados
             float[] offsets = {-half * 0.55f, 0f, half * 0.55f};
             for (float o : offsets) {
@@ -1837,9 +2189,9 @@ final class PlatformsView {
 
             float ch = half * 0.44f;
             core.set(cx - ch, cy - ch, cx + ch, cy + ch);
-            fillP.setColor(0xCCBEEFFF);
+            fillP.setColor(coreCol);
             cv.drawRoundRect(core, rad * 0.5f, rad * 0.5f, fillP);
-            fillP.setColor(0x668CD8FF);
+            fillP.setColor(fillCol);
         }
     }
 }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Thor Macro</string>
-    <color name="gb0">#060B18</color>
+    <string name="app_name">Orb</string>
+    <color name="gb0">#EFF7FC</color>
     <color name="gb1">#182846</color>
     <color name="gb2">#0A1224</color>
     <color name="gb3">#5CE1FF</color>

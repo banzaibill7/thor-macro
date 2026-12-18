@@ -23,7 +23,7 @@ public class HomeActivity extends Activity {
         LinearLayout root = Ui.vbox(this);
         root.setGravity(Gravity.CENTER);
         root.setBackground(Ui.ambientBg());
-        TextView t = Ui.text(this, "THOR MACRO\n\nO launcher esta na tela de baixo.", 10, Ui.C0);
+        TextView t = Ui.text(this, "ORB\n\nO launcher está na tela de baixo.", 10, Ui.C0);
         t.setGravity(Gravity.CENTER);
         root.addView(t);
         TextView here = Ui.button(this, "ABRIR AQUI", v -> openLauncher(myDisplay(), true));
@@ -44,7 +44,7 @@ public class HomeActivity extends Activity {
     }
 
     private int myDisplay() {
-        Display d = getDisplay();
+        Display d = DisplayUtil.currentDisplay(this);
         return d == null ? Display.DEFAULT_DISPLAY : d.getDisplayId();
     }
 

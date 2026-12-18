@@ -37,15 +37,14 @@ import java.util.Set;
 final class AppsTab implements LauncherActivity.Tab {
     static final int MODE_PLATFORMS = 0;
     static final int MODE_GAMES = 1;
-    static final int MODE_APPS = 2;
-    private static final int MODE_COUNT = 3;
+    private static final int MODE_COUNT = 2;
 
     private final LauncherActivity a;
     private final FrameLayout root;
+    private final LinearLayout topDots;
     private final DotView[] modeDots = new DotView[MODE_COUNT];
-    private LinearLayout hudGameLeft, hudGameRight;
-    private TextView hudGameTitle, hudGameEmu;
     private boolean hudInsidePlatform;
+    private String lastGameTitle = "", lastGameEmu = "";
 
     // Sub-aba PLATAFORMAS (Frontend de emulacao)
     private final PlatformsView platformsView;
@@ -56,7 +55,8 @@ final class AppsTab implements LauncherActivity.Tab {
     private final AndroidGamesAdapter gamesAdapter = new AndroidGamesAdapter();
     private final LinearLayout emptyBox;
 
-    // Sub-aba APPS ANDROID (Grade estilo Android)
+    // Aba dedicada APPS ANDROID (promovida para a 3a aba da dock inferior)
+    private final FrameLayout appsTabRoot;
     private final RecyclerView grid;
     private final GridAdapter gridAdapter = new GridAdapter();
 
@@ -77,8 +77,8 @@ final class AppsTab implements LauncherActivity.Tab {
         // ---------------- PLATAFORMAS (Frontend) ----------------
         platformsView = new PlatformsView(a, (inside, title, emu) -> {
             hudInsidePlatform = inside;
-            hudGameTitle.setText(title != null ? title : "");
-            hudGameEmu.setText(emu != null ? emu : "");
+            lastGameTitle = title != null ? title : "";
+            lastGameEmu = emu != null ? emu : "";
             syncTopHud();
         });
         holder.addView(platformsView.view(), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
@@ -87,20 +87,28 @@ final class AppsTab implements LauncherActivity.Tab {
         gamesPane = new FrameLayout(a);
         int widthPx = a.getResources().getDisplayMetrics().widthPixels;
         int widthDp = Math.round(widthPx / a.getResources().getDisplayMetrics().density);
-        int gameCols = Math.max(4, Math.min(6, widthDp / 96));
+        int gameCols = Math.max(3, Math.min(8, widthDp / 96));
 
         gamesGrid = new RecyclerView(a);
-        gamesGrid.setLayoutManager(new GridLayoutManager(a, gameCols));
+        GridLayoutManager gamesLm = new GridLayoutManager(a, gameCols);
+        gamesGrid.setLayoutManager(gamesLm);
         gamesGrid.setAdapter(gamesAdapter);
         int ggp = Ui.dp(a, 8);
-        gamesGrid.setPadding(ggp, Ui.dp(a, 34), ggp, Ui.dp(a, 46));
+        gamesGrid.setPadding(ggp, Ui.dp(a, 6), ggp, Ui.dp(a, 46));
         gamesGrid.setClipToPadding(false);
         gamesGrid.setClipChildren(false);
         gamesGrid.setOverScrollMode(View.OVER_SCROLL_NEVER);
         gamesGrid.setItemAnimator(null);
         gamesGrid.setHasFixedSize(true);
         gamesGrid.setItemViewCacheSize(24);
-        gamesPane.addView(Ui.fadingEdgesWrap(a, gamesGrid, 46, 54), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        gamesGrid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
+            int avail = (r - l) - gamesGrid.getPaddingLeft() - gamesGrid.getPaddingRight();
+            if (avail <= 0) return;
+            int availDp = Math.round(avail / Math.max(0.5f, a.getResources().getDisplayMetrics().density));
+            int nc = Math.max(3, Math.min(8, availDp / 96));
+            if (nc != gamesLm.getSpanCount()) gamesGrid.post(() -> gamesLm.setSpanCount(nc));
+        });
+        gamesPane.addView(Ui.fadingEdgesWrap(a, gamesGrid, 16, 54), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
         emptyBox = Ui.vbox(a);
         emptyBox.setGravity(Gravity.CENTER);
@@ -115,13 +123,16 @@ final class AppsTab implements LauncherActivity.Tab {
 
         holder.addView(gamesPane, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // ---------------- APPS ANDROID (Grade estilo Android) ----------------
+        // ---------------- APPS ANDROID (Aba dedicada na dock inferior) ----------------
+        appsTabRoot = new FrameLayout(a);
+        appsTabRoot.setClipChildren(false);
         grid = new RecyclerView(a);
-        int cols = Math.max(4, Math.min(6, widthDp / 100));
-        grid.setLayoutManager(new GridLayoutManager(a, cols));
+        int cols = Math.max(3, Math.min(8, widthDp / 98));
+        GridLayoutManager appsLm = new GridLayoutManager(a, cols);
+        grid.setLayoutManager(appsLm);
         grid.setAdapter(gridAdapter);
         int gp = Ui.dp(a, 8);
-        grid.setPadding(gp, Ui.dp(a, 34), gp, Ui.dp(a, 46));
+        grid.setPadding(gp, Ui.dp(a, 6), gp, Ui.dp(a, 46));
         grid.setClipToPadding(false);
         grid.setClipChildren(false);
         grid.setBackground(null);
@@ -129,70 +140,69 @@ final class AppsTab implements LauncherActivity.Tab {
         grid.setItemAnimator(null);
         grid.setHasFixedSize(true);
         grid.setItemViewCacheSize(24);
-        holder.addView(Ui.fadingEdgesWrap(a, grid, 46, 54), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-
-        // ---------------- Barra superior flutuante: [ < Jogo ]  [ • • • ]  [ CPU Emulador ] ----------------
-        FrameLayout topHud = new FrameLayout(a);
-        topHud.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        topHud.setElevation(Ui.dp(a, 18));
-        topHud.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), Ui.dp(a, 6));
-        topHud.setBackground(null);
-
-        int sideMaxW = Math.round(widthPx * 0.36f);
-
-        // Canto esquerdo: < + Nome do jogo (na mesma altura das 3 bolinhas)
-        hudGameLeft = Ui.hbox(a);
-        hudGameLeft.setVisibility(View.GONE);
-        hudGameLeft.setClickable(true);
-        hudGameLeft.setOnClickListener(v -> {
-            if (platformsView.onBack()) UiSound.back();
+        grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
+            int avail = (r - l) - grid.getPaddingLeft() - grid.getPaddingRight();
+            if (avail <= 0) return;
+            int availDp = Math.round(avail / Math.max(0.5f, a.getResources().getDisplayMetrics().density));
+            int nc = Math.max(3, Math.min(8, availDp / 98));
+            if (nc != appsLm.getSpanCount()) grid.post(() -> appsLm.setSpanCount(nc));
         });
-        TextView backArrow = Ui.text(a, "< ", 9.5f, Ui.C0);
-        hudGameTitle = Ui.text(a, "", 9f, Ui.C0);
-        hudGameTitle.setTypeface(Ui.fontBold);
-        hudGameTitle.setSingleLine(true);
-        hudGameTitle.setEllipsize(TextUtils.TruncateAt.END);
-        hudGameLeft.addView(backArrow, Ui.lp(Ui.WRAP, Ui.WRAP));
-        hudGameLeft.addView(hudGameTitle, new LinearLayout.LayoutParams(0, Ui.WRAP, 1f));
-        topHud.addView(hudGameLeft, new FrameLayout.LayoutParams(sideMaxW, Ui.WRAP, Gravity.START | Gravity.CENTER_VERTICAL));
+        appsTabRoot.addView(Ui.fadingEdgesWrap(a, grid, 16, 54), new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
-        // Centro: 3 bolinhas semi-transparentes (bloqueadas para D-pad: LT/RT ou toque)
-        LinearLayout subTabs = Ui.hbox(a);
-        subTabs.setGravity(Gravity.CENTER);
+        // ---------------- 2 bolinhas minimalistas (exibidas na altura da barra de status!) ----------------
+        topDots = Ui.hbox(a);
+        topDots.setGravity(Gravity.CENTER);
+        topDots.setClipChildren(false);
+        topDots.setClipToPadding(false);
+        topDots.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         for (int i = 0; i < MODE_COUNT; i++) {
             final int idx = i;
             DotView dot = new DotView(a);
             dot.setOnClickListener(v -> setMode(idx));
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(a, 22), Ui.dp(a, 18));
-            dlp.setMargins(Ui.dp(a, 3), 0, Ui.dp(a, 3), 0);
-            subTabs.addView(dot, dlp);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24));
+            dlp.setMargins(Ui.dp(a, 1), 0, Ui.dp(a, 1), 0);
+            topDots.addView(dot, dlp);
             modeDots[i] = dot;
         }
-        topHud.addView(subTabs, new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER));
 
-        // Canto direito: icone de chip CPU + nome do emulador/core selecionado
-        hudGameRight = Ui.hbox(a);
-        hudGameRight.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        hudGameRight.setVisibility(View.GONE);
-        PlatformsView.ChipIconView chip = new PlatformsView.ChipIconView(a);
-        hudGameEmu = Ui.text(a, "", 7.5f, 0xFF8CD8FF);
-        hudGameEmu.setSingleLine(true);
-        hudGameEmu.setEllipsize(TextUtils.TruncateAt.END);
-        hudGameRight.addView(chip, Ui.margins(new LinearLayout.LayoutParams(Ui.dp(a, 15), Ui.dp(a, 15)), a, 0, 0, 4, 0));
-        hudGameRight.addView(hudGameEmu, Ui.lp(Ui.WRAP, Ui.WRAP));
-        topHud.addView(hudGameRight, new FrameLayout.LayoutParams(sideMaxW, Ui.WRAP, Gravity.END | Gravity.CENTER_VERTICAL));
-
-        root.addView(topHud, new FrameLayout.LayoutParams(Ui.MATCH, Ui.WRAP, Gravity.TOP));
-
+        // Cabecalho do mosaico agora vive diretamente na barra de status da LauncherActivity
         setMode(MODE_PLATFORMS);
         reload();
     }
 
+    View topDotsView() {
+        return topDots;
+    }
+
+    /** Retorna a aba dedicada de Apps Android para a 3a posicao da dock inferior. */
+    LauncherActivity.Tab androidAppsTab() {
+        return new LauncherActivity.Tab() {
+            @Override
+            public View view() {
+                return appsTabRoot;
+            }
+
+            @Override
+            public void onShow() {
+                grid.post(() -> {
+                    if (!grid.isInTouchMode() && grid.getChildCount() > 0) {
+                        grid.getChildAt(0).requestFocus();
+                    }
+                });
+            }
+
+            @Override
+            public void onHide() {
+            }
+        };
+    }
+
     private void syncTopHud() {
-        int vis = (mode == MODE_PLATFORMS && hudInsidePlatform) ? View.VISIBLE : View.GONE;
-        hudGameLeft.setVisibility(vis);
-        hudGameRight.setVisibility(vis);
-        a.syncBackgroundWaves();
+        boolean inside = (mode == MODE_PLATFORMS && hudInsidePlatform);
+        for (int i = 0; i < MODE_COUNT; i++) {
+            modeDots[i].setActive(i == mode);
+        }
+        a.setMosaicHeader(inside, lastGameTitle, lastGameEmu);
     }
 
     @Override
@@ -231,6 +241,10 @@ final class AppsTab implements LauncherActivity.Tab {
         return mode == MODE_PLATFORMS && platformsView.isInsidePlatform();
     }
 
+    boolean isOnPlatformsCarousel() {
+        return mode == MODE_PLATFORMS && !platformsView.isInsidePlatform();
+    }
+
     void jumpPlatformLetter(int delta) {
         if (isInsidePlatform()) platformsView.jumpCurrentByLetter(delta);
     }
@@ -254,13 +268,9 @@ final class AppsTab implements LauncherActivity.Tab {
     private void setMode(int m) {
         if (mode != m) UiSound.tab();
         mode = m;
-        for (int i = 0; i < MODE_COUNT; i++) {
-            modeDots[i].setActive(i == m);
-        }
         platformsView.view().setVisibility(m == MODE_PLATFORMS ? View.VISIBLE : View.GONE);
         platformsView.setCarouselVisible(m == MODE_PLATFORMS);
         gamesPane.setVisibility(m == MODE_GAMES ? View.VISIBLE : View.GONE);
-        grid.setVisibility(m == MODE_APPS ? View.VISIBLE : View.GONE);
         syncTopHud();
         if (m == MODE_GAMES) syncGamesState();
         focusActiveContent();
@@ -269,12 +279,6 @@ final class AppsTab implements LauncherActivity.Tab {
     private void focusActiveContent() {
         if (mode == MODE_PLATFORMS) {
             platformsView.focusContent();
-        } else if (mode == MODE_APPS) {
-            grid.post(() -> {
-                if (!grid.isInTouchMode() && grid.getChildCount() > 0) {
-                    grid.getChildAt(0).requestFocus();
-                }
-            });
         } else {
             gamesGrid.post(() -> {
                 if (!gamesGrid.isInTouchMode() && gamesGrid.getChildCount() > 0) {
@@ -348,50 +352,36 @@ final class AppsTab implements LauncherActivity.Tab {
 
     private void showGamesPicker() {
         Set<String> selected = Prefs.androidGames(a);
-        LinearLayout panel = Ui.vbox(a);
-        panel.setBackground(Ui.box(a, Ui.C2, Ui.C0, 2));
-        int pad = Ui.dp(a, 14);
-        panel.setPadding(pad, pad, pad, pad);
+        LinearLayout panel = Ui.dialogPanel(a);
 
         TextView title = Ui.text(a, "EDITAR JOGOS ANDROID", 10, Ui.C0);
         title.setTypeface(Ui.fontBold);
         panel.addView(title, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 10));
 
         ScrollView sv = new ScrollView(a);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout list = Ui.vbox(a);
+        list.setBackground(Ui.filledCardBg(a, 12));
+        int lp = Ui.dp(a, 4);
+        list.setPadding(lp, lp, lp, lp);
         sv.addView(list);
-        for (Apps.Entry e : all) {
+        for (int i = 0; i < all.size(); i++) {
+            Apps.Entry e = all.get(i);
             final String key = e.key();
-            TextView b = Ui.button(a, "", null);
-            b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            b.setTextSize(11);
-            b.setSingleLine(true);
-            b.setEllipsize(TextUtils.TruncateAt.END);
-            Runnable sync = () -> {
-                boolean on = selected.contains(key);
-                b.setText((on ? "[X] " : "[ ] ") + e.label);
-                b.setSelected(on);
-            };
-            sync.run();
-            b.setOnClickListener(v -> {
+            if (i > 0) list.addView(Ui.settingsDivider(a));
+            final Ui.SwitchRow[] sr = new Ui.SwitchRow[1];
+            sr[0] = Ui.switchRow(a, e.label, null, () -> {
                 if (!selected.remove(key)) selected.add(key);
-                sync.run();
+                sr[0].setChecked(selected.contains(key));
             });
-            list.addView(b, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 2, 0, 2));
+            sr[0].setCheckedImmediate(selected.contains(key));
+            list.addView(sr[0].view, Ui.lp(Ui.MATCH, Ui.WRAP));
         }
 
-        int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.58f);
-        panel.addView(sv, Ui.lp(Ui.MATCH, maxH));
+        int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.56f);
+        panel.addView(Ui.fadingEdgesWrap(a, sv, 6, 10), Ui.lp(Ui.MATCH, maxH));
 
-        final Dialog d = new Dialog(a);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setContentView(panel);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int screenW = a.getResources().getDisplayMetrics().widthPixels;
-            w.setLayout(Math.min(Ui.dp(a, 400), (int) (screenW * 0.92f)), Ui.WRAP);
-        }
+        final Dialog d = Ui.createDialog(a, panel);
 
         LinearLayout row = Ui.hbox(a);
         TextView cancel = Ui.button(a, "CANCELAR", v -> d.dismiss());
@@ -432,18 +422,46 @@ final class AppsTab implements LauncherActivity.Tab {
         protected void onDraw(Canvas canvas) {
             float cx = getWidth() * 0.5f;
             float cy = getHeight() * 0.5f;
-            float baseR = Math.min(getWidth(), getHeight()) * (active ? 0.30f : 0.20f);
+            float maxR = Math.min(cx, cy) - 1f;
+            float slotR = maxR * 0.44f;
+            boolean light = Ui.isLightTheme();
+
+            // 1) Slot rebaixado dentro da barra de status (espaco a ser preenchido)
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new android.graphics.LinearGradient(cx, cy - slotR, cx, cy + slotR,
+                    light ? 0x445B7896 : 0x55040812,
+                    light ? 0x18FFFFFF : 0x22FFFFFF,
+                    Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, slotR, paint);
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, slotR * 0.16f));
+            paint.setColor(light ? 0x587A96B4 : 0x36FFFFFF);
+            canvas.drawCircle(cx, cy, slotR, paint);
+
             if (active) {
-                glowPaint.setShader(new RadialGradient(cx, cy, baseR * 2.1f,
-                        new int[]{0x885CE1FF, 0x225CE1FF, 0x00000000},
-                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-                canvas.drawCircle(cx, cy, baseR * 2.1f, glowPaint);
+                // 2) Slot preenchido: halo circular suave estritamente dentro dos limites da view (zero corte quadrado!)
+                glowPaint.setShader(new RadialGradient(cx, cy, maxR,
+                        new int[]{0x8638B6FF, 0x3438B6FF, 0x0038B6FF},
+                        new float[]{0f, 0.54f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, maxR, glowPaint);
                 glowPaint.setShader(null);
-                paint.setColor(0xFFFFFFFF);
-            } else {
-                paint.setColor(0x55FFFFFF);
+
+                float fillR = slotR * 0.88f;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setShader(new RadialGradient(cx - fillR * 0.22f, cy - fillR * 0.22f, fillR * 1.15f,
+                        new int[]{0xFF6CD6FF, 0xFF289EFF, 0xFF1674DA},
+                        new float[]{0f, 0.58f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, fillR, paint);
+                paint.setShader(null);
+
+                // Rim light mais claro quase branco
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1.4f, slotR * 0.28f));
+                paint.setColor(0xF0F4FAFF);
+                canvas.drawCircle(cx, cy, fillR * 0.90f, paint);
             }
-            canvas.drawCircle(cx, cy, baseR, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
     }
 
@@ -475,6 +493,7 @@ final class AppsTab implements LauncherActivity.Tab {
 
             ImageView iv = new ImageView(a);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            Ui.roundClip(iv, 14);
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(Ui.dp(a, 74), Ui.dp(a, 74), Gravity.CENTER);
             cell.addView(iv, ilp);
 
@@ -561,9 +580,11 @@ final class AppsTab implements LauncherActivity.Tab {
 
             ImageView iv = new ImageView(a);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            Ui.roundClip(iv, 12);
             cell.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 50), Ui.dp(a, 50)));
 
-            TextView tv = Ui.text(a, "", 7.5f, Ui.C0);
+            TextView tv = Ui.text(a, "", 7.5f, Ui.themePrimaryText());
+            tv.setTypeface(Ui.fontBold);
             tv.setGravity(Gravity.CENTER);
             tv.setMaxLines(2);
             tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -579,6 +600,7 @@ final class AppsTab implements LauncherActivity.Tab {
             Apps.Entry e = otherApps.get(pos);
             h.icon.setImageBitmap(e.icon);
             h.label.setText(e.label);
+            h.label.setTextColor(Ui.themePrimaryText());
             h.itemView.setScaleX(1f);
             h.itemView.setScaleY(1f);
             h.itemView.setZ(0f);

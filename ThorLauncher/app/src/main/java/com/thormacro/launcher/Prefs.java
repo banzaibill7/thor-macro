@@ -11,10 +11,25 @@ public final class Prefs {
     public static final String AUTOMOVE = "automove";
     public static final String UI_SOUNDS = "ui_sounds";
     public static final String UI_ANIMATIONS = "ui_animations";
+    public static final String PINNED_PLAT = "pinned_plat";
+    public static final String PINNED_ROM = "pinned_rom";
+    public static final String PINNED_TITLE = "pinned_title";
+    public static final String PINNED_COVER = "pinned_cover";
+    public static final String RA_USER = "ra_user";
+    public static final String RA_KEY = "ra_key";
+    public static final String ADVANCED_MODE = "advanced_mode";
+    public static final String BG_THEME = "bg_theme";
     public static final String BRIGHT_KEY = "bright_key";
     public static final String BOTTOM_DISPLAY = "bottom_display";
 
     private Prefs() {}
+
+    /** Modo avancado (recursos dependentes do Shizuku): ligado por padrao em tela dupla (Thor), desligado em tela unica. */
+    public static boolean isAdvancedMode(Context c) {
+        SharedPreferences p = sp(c);
+        if (p.contains(ADVANCED_MODE)) return p.getBoolean(ADVANCED_MODE, false);
+        return DisplayUtil.isDualScreen(c);
+    }
 
     private static SharedPreferences sp(Context c) {
         return c.getApplicationContext().getSharedPreferences("thor", Context.MODE_PRIVATE);

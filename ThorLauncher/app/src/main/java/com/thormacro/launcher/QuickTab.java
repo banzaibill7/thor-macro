@@ -30,8 +30,11 @@ final class QuickTab implements LauncherActivity.Tab {
     private static final Pattern WIFI_STATUS_SSID = Pattern.compile("Wifi is connected to \"([^\"]+)\"");
 
     private final LauncherActivity a;
+    private final android.widget.FrameLayout container;
     private final ScrollView root;
+    private final View connHeader, connGroup;
     private final Ui.SwitchRow wifiRow, btRow, rotRow, airRow;
+    private final LinearLayout[] themeBtns = new LinearLayout[Ui.THEME_IDS.length];
     private final TextView brightVal, volLabel, volVal;
     private final SeekBar bright, volume;
     private final AudioManager audio;
@@ -48,52 +51,110 @@ final class QuickTab implements LauncherActivity.Tab {
         root.setOverScrollMode(View.OVER_SCROLL_NEVER);
         root.setClipToPadding(false);
         root.setClipChildren(false);
+        container = Ui.fadingEdgesWrap(a, root, 0, 58);
 
         LinearLayout col = Ui.vbox(a);
         col.setClipChildren(false);
         col.setClipToPadding(false);
         int cp = Ui.dp(a, 4);
-        col.setPadding(cp, Ui.dp(a, 2), cp, Ui.dp(a, 14));
+        col.setPadding(cp, Ui.dp(a, 2), cp, Ui.dp(a, 58));
         root.addView(col, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        // ==================== 1. CONECTIVIDADE ====================
-        col.addView(Ui.settingsHeader(a, "CONECTIVIDADE"), Ui.lp(Ui.MATCH, Ui.WRAP));
-        LinearLayout connGroup = Ui.settingsGroup(a);
+        // ==================== 1. CONECTIVIDADE (depende do Shizuku — somente Modo Avancado) ====================
+        connHeader = Ui.settingsHeader(a, "CONECTIVIDADE");
+        col.addView(connHeader, Ui.lp(Ui.MATCH, Ui.WRAP));
+        LinearLayout cg = Ui.settingsGroup(a);
+        connGroup = cg;
 
         wifiRow = Ui.switchRow(a, "Wi-Fi", "Desligado", this::toggleWifi);
         wifiRow.setOnLongClickListener(v -> {
             a.openSettings(Settings.ACTION_WIFI_SETTINGS);
             return true;
         });
-        connGroup.addView(wifiRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
-        connGroup.addView(Ui.settingsDivider(a));
+        cg.addView(wifiRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
+        cg.addView(Ui.settingsDivider(a));
 
         btRow = Ui.switchRow(a, "Bluetooth", null, this::toggleBt);
         btRow.setOnLongClickListener(v -> {
             a.openSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
             return true;
         });
-        connGroup.addView(btRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
-        connGroup.addView(Ui.settingsDivider(a));
+        cg.addView(btRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
+        cg.addView(Ui.settingsDivider(a));
 
         airRow = Ui.switchRow(a, "Modo Avião", null, this::toggleAirplane);
         airRow.setOnLongClickListener(v -> {
             a.openSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS);
             return true;
         });
-        connGroup.addView(airRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
-        col.addView(connGroup, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
+        cg.addView(airRow.view, Ui.lp(Ui.MATCH, Ui.WRAP));
+        col.addView(cg, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
+
+        // ==================== APARENCIA (7 cores oficiais do PSP XMB) ====================
+        col.addView(Ui.settingsHeader(a, "APARÊNCIA"), Ui.lp(Ui.MATCH, Ui.WRAP));
+        LinearLayout appGroup = Ui.settingsGroup(a);
+        int agp = Ui.dp(a, 6);
+        appGroup.setPadding(agp, agp, agp, agp);
+        TextView appSub = Ui.text(a, "Cor do fundo", 8f, Ui.C1);
+        appGroup.addView(appSub, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 2, 4, 6));
+
+        LinearLayout tRow = null;
+        int tCols = 4;
+        for (int i = 0; i < Ui.THEME_IDS.length; i++) {
+            if (i % tCols == 0) {
+                tRow = Ui.hbox(a);
+                tRow.setClipChildren(false);
+                appGroup.addView(tRow, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 2, 0, 2));
+            }
+            final String tid = Ui.THEME_IDS[i];
+            LinearLayout chip = Ui.hbox(a);
+            chip.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            chip.setBackground(Ui.toggleBg(a));
+            chip.setFocusable(true);
+            chip.setClickable(true);
+            chip.setPadding(Ui.dp(a, 8), Ui.dp(a, 7), Ui.dp(a, 8), Ui.dp(a, 7));
+
+            View dot = new View(a);
+            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+            gd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            gd.setColor(Ui.THEME_SWATCH[i]);
+            gd.setStroke(Ui.dp(a, 1), 0x88FFFFFF);
+            dot.setBackground(gd);
+            chip.addView(dot, Ui.margins(new LinearLayout.LayoutParams(Ui.dp(a, 14), Ui.dp(a, 14)), a, 0, 0, 6, 0));
+
+            TextView lbl = Ui.text(a, Ui.THEME_NAMES[i], 7.8f, Ui.C0);
+            Ui.markToggleText(lbl);
+            lbl.setTypeface(Ui.fontBold);
+            lbl.setSingleLine(true);
+            chip.addView(lbl, Ui.lp(Ui.WRAP, Ui.WRAP));
+
+            chip.setOnClickListener(v -> {
+                UiSound.select();
+                a.setBgTheme(tid);
+                syncThemeChips();
+            });
+            themeBtns[i] = chip;
+            tRow.addView(chip, Ui.margins(Ui.lpw(1f), a, 2, 0, 2, 0));
+        }
+        int rem = Ui.THEME_IDS.length % tCols;
+        if (rem != 0 && tRow != null) {
+            for (int k = rem; k < tCols; k++) {
+                tRow.addView(new View(a), Ui.margins(Ui.lpw(1f), a, 2, 0, 2, 0));
+            }
+        }
+        col.addView(appGroup, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 2, 0, 2, 6));
 
         // ==================== 2. TELA E SOM ====================
         col.addView(Ui.settingsHeader(a, "TELA E SOM"), Ui.lp(Ui.MATCH, Ui.WRAP));
         LinearLayout avGroup = Ui.settingsGroup(a);
 
-        // Brilho da tela de baixo
+        // Brilho (tela de baixo no Thor ou tela principal em outros aparelhos)
+        boolean dual = a.myDisplayId() != android.view.Display.DEFAULT_DISPLAY;
         LinearLayout bHead = Ui.hbox(a);
         bHead.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 2));
-        TextView bTitle = Ui.text(a, "Brilho (tela de baixo)", 9f, Ui.C0);
+        TextView bTitle = Ui.text(a, dual ? "Brilho (tela de baixo)" : "Brilho", 9f, Ui.C0);
         bTitle.setTypeface(Ui.fontBold);
-        brightVal = Ui.text(a, "50%", 8.5f, 0xFF8CD8FF);
+        brightVal = Ui.text(a, "50%", 8.5f, 0xFF1472D0);
         brightVal.setTypeface(Ui.fontBold);
         bHead.addView(bTitle, Ui.lpw(1f));
         bHead.addView(brightVal, Ui.lp(Ui.WRAP, Ui.WRAP));
@@ -119,25 +180,27 @@ final class QuickTab implements LauncherActivity.Tab {
                 int p = s.getProgress();
                 boolean ok = DisplayBrightness.setPercent(a, a.myDisplayId(), p, false);
                 if (!ok && !Sh.ready()) {
-                    Ui.toast(a, "Ative o Shizuku para controlar o brilho da tela de baixo");
+                    Ui.toast(a, dual ? "Ative o Shizuku para controlar o brilho da tela de baixo"
+                            : "Permita 'Modificar configurações do sistema' para controlar o brilho");
                 }
             }
         });
 
         avGroup.addView(Ui.settingsDivider(a));
 
-        // Volume da tela de baixo
+        // Volume (tela de baixo no Thor ou AudioManager.STREAM_MUSIC em outros aparelhos)
         LinearLayout vHead = Ui.hbox(a);
         vHead.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 2));
-        volLabel = Ui.text(a, "Volume (tela de baixo)", 9f, Ui.C0);
+        volLabel = Ui.text(a, dual ? "Volume (tela de baixo)" : "Volume", 9f, Ui.C0);
         volLabel.setTypeface(Ui.fontBold);
-        volVal = Ui.text(a, "8/15", 8.5f, 0xFF8CD8FF);
+        int maxVol = maxVolume();
+        volVal = Ui.text(a, "8/" + maxVol, 8.5f, 0xFF1472D0);
         volVal.setTypeface(Ui.fontBold);
         vHead.addView(volLabel, Ui.lpw(1f));
         vHead.addView(volVal, Ui.lp(Ui.WRAP, Ui.WRAP));
         avGroup.addView(vHead, Ui.lp(Ui.MATCH, Ui.WRAP));
 
-        volume = seek(15);
+        volume = seek(maxVol);
         avGroup.addView(volume, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 2, 4, 6));
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -188,16 +251,16 @@ final class QuickTab implements LauncherActivity.Tab {
     private SeekBar seek(int max) {
         SeekBar s = new SeekBar(a);
         s.setMax(max);
-        s.setProgressTintList(ColorStateList.valueOf(Ui.GLOW_CYAN));
-        s.setProgressBackgroundTintList(ColorStateList.valueOf(0x44FFFFFF));
-        s.setThumbTintList(ColorStateList.valueOf(0xFFFFFFFF));
+        s.setProgressTintList(ColorStateList.valueOf(0xFF289EFF));
+        s.setProgressBackgroundTintList(ColorStateList.valueOf(0x3A5B7B9C));
+        s.setThumbTintList(ColorStateList.valueOf(0xFF1A84EA));
         s.setFocusable(true);
         return s;
     }
 
     @Override
     public View view() {
-        return root;
+        return container;
     }
 
     @Override
@@ -305,7 +368,17 @@ final class QuickTab implements LauncherActivity.Tab {
         return hp ? KEY_VOL_HEADPHONES : KEY_VOL_SPEAKER;
     }
 
+    private int maxVolume() {
+        if (a.myDisplayId() == android.view.Display.DEFAULT_DISPLAY && audio != null) {
+            return Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        }
+        return 15;
+    }
+
     private int readBottomVolume(boolean hp) {
+        if (a.myDisplayId() == android.view.Display.DEFAULT_DISPLAY && audio != null) {
+            return Math.max(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC));
+        }
         int v = Settings.System.getInt(a.getContentResolver(), volumeKey(hp), -1);
         if (v < 0 && hp) {
             v = Settings.System.getInt(a.getContentResolver(), KEY_VOL_SPEAKER, -1);
@@ -315,15 +388,24 @@ final class QuickTab implements LauncherActivity.Tab {
     }
 
     private void setBottomVolume(int val) {
-        int clamped = Math.max(0, Math.min(15, val));
+        int max = maxVolume();
+        int clamped = Math.max(0, Math.min(max, val));
+        if (a.myDisplayId() == android.view.Display.DEFAULT_DISPLAY && audio != null) {
+            try {
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, clamped, 0);
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
         boolean hp = headphonesConnected();
         String key = volumeKey(hp);
         a.putSystemInt(key, clamped);
     }
 
     private void updateVolLabel(int val, boolean hp) {
-        volLabel.setText(hp ? "Volume (fone)" : "Volume (tela de baixo)");
-        volVal.setText(val + "/15");
+        boolean dual = a.myDisplayId() != android.view.Display.DEFAULT_DISPLAY;
+        volLabel.setText(hp ? "Volume (fone)" : (dual ? "Volume (tela de baixo)" : "Volume"));
+        volVal.setText(val + "/" + maxVolume());
     }
 
     private boolean btOn() {
@@ -340,10 +422,16 @@ final class QuickTab implements LauncherActivity.Tab {
 
     void refresh() {
         updating = true;
-        updateWifiButton();
-        btRow.setChecked(btOn());
+        int advVis = Prefs.isAdvancedMode(a) ? View.VISIBLE : View.GONE;
+        connHeader.setVisibility(advVis);
+        connGroup.setVisibility(advVis);
+        if (advVis == View.VISIBLE) {
+            updateWifiButton();
+            btRow.setChecked(btOn());
+            airRow.setChecked(airOn());
+        }
         rotRow.setChecked(rotOn());
-        airRow.setChecked(airOn());
+        syncThemeChips();
 
         int bPct = DisplayBrightness.getPercent(a, a.myDisplayId());
         bright.setProgress(bPct);
@@ -356,6 +444,13 @@ final class QuickTab implements LauncherActivity.Tab {
         scraperSection.refresh();
         systemSection.refresh();
         updating = false;
+    }
+
+    private void syncThemeChips() {
+        String cur = Prefs.getString(a, Prefs.BG_THEME, "blue");
+        for (int i = 0; i < Ui.THEME_IDS.length; i++) {
+            if (themeBtns[i] != null) themeBtns[i].setSelected(Ui.THEME_IDS[i].equals(cur));
+        }
     }
 
     private void refreshLater() {

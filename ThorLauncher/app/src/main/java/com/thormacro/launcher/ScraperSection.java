@@ -60,17 +60,9 @@ final class ScraperSection {
         loginStatus = Ui.text(a, "", 8, Ui.C1);
         card.addView(loginStatus, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 4, 0, 4, 6));
 
-        keyEd = new EditText(a);
-        keyEd.setHint("Cole sua API Key (steamgriddb.com)");
-        keyEd.setText(Prefs.getString(a, Scraper.PREF_SGDB_KEY, ""));
-        keyEd.setSingleLine(true);
-        keyEd.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        keyEd.setTextColor(Ui.C0);
-        keyEd.setHintTextColor(Ui.C1);
-        keyEd.setTextSize(11);
-        keyEd.setBackground(Ui.box(a, Ui.C3, Ui.C0, 1));
-        int p = Ui.dp(a, 8);
-        keyEd.setPadding(p, p, p, p);
+        keyEd = Ui.inputField(a, "Cole sua API Key (steamgriddb.com)",
+                Prefs.getString(a, Scraper.PREF_SGDB_KEY, ""),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         card.addView(keyEd, full(2));
 
         LinearLayout keyBtns = Ui.hbox(a);
@@ -186,34 +178,30 @@ final class ScraperSection {
             return;
         }
 
+        int cols = 3;
         LinearLayout row = null;
         for (int i = 0; i < enabledSpecs.size(); i++) {
-            if (i % 2 == 0) {
+            if (i % cols == 0) {
                 row = Ui.hbox(a);
-                systemsList.addView(row, Ui.lp(Ui.MATCH, Ui.WRAP));
+                row.setClipChildren(false);
+                systemsList.addView(row, Ui.margins(Ui.lp(Ui.MATCH, Ui.WRAP), a, 0, 2, 0, 2));
             }
             Platforms.Spec s = enabledSpecs.get(i);
-            TextView b = Ui.button(a, "", null);
-            b.setTextSize(7);
-            b.setSingleLine(true);
-            b.setEllipsize(TextUtils.TruncateAt.END);
-            b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            b.setPadding(Ui.dp(a, 6), Ui.dp(a, 9), Ui.dp(a, 6), Ui.dp(a, 9));
-            Runnable sync = () -> {
-                boolean on = selectedPlats.contains(s.id);
-                b.setText((on ? "[X] " : "[ ] ") + s.name);
-                b.setSelected(on);
-            };
-            sync.run();
-            b.setOnClickListener(v -> {
+            String shortLabel = (s.badge != null && !s.badge.isEmpty()) ? s.badge : s.id.toUpperCase();
+            final Ui.SwitchRow[] holder = new Ui.SwitchRow[1];
+            holder[0] = Ui.compactSwitchTile(a, shortLabel, () -> {
                 if (!selectedPlats.remove(s.id)) selectedPlats.add(s.id);
-                sync.run();
+                holder[0].setChecked(selectedPlats.contains(s.id));
                 updateToggleAllLabel();
             });
-            row.addView(b, Ui.margins(Ui.lpw(1), a, 2));
+            holder[0].setCheckedImmediate(selectedPlats.contains(s.id));
+            row.addView(holder[0].view, Ui.margins(Ui.lpw(1f), a, 2, 0, 2, 0));
         }
-        if (enabledSpecs.size() % 2 == 1 && row != null) {
-            row.addView(new View(a), Ui.margins(Ui.lpw(1), a, 2));
+        int rem = enabledSpecs.size() % cols;
+        if (rem != 0 && row != null) {
+            for (int k = rem; k < cols; k++) {
+                row.addView(new View(a), Ui.margins(Ui.lpw(1f), a, 2, 0, 2, 0));
+            }
         }
         updateToggleAllLabel();
     }
@@ -369,7 +357,7 @@ final class ScraperSection {
             textOnEmpty.setTextAlign(Paint.Align.CENTER);
             textOnEmpty.setTextSize(sp);
 
-            textOnFill.setColor(0xFF061024);
+            textOnFill.setColor(0xFFFFFFFF);
             textOnFill.setTypeface(tf);
             textOnFill.setTextAlign(Paint.Align.CENTER);
             textOnFill.setTextSize(sp);
@@ -402,10 +390,14 @@ final class ScraperSection {
 
             if (fillR > innerL) {
                 fillPaint.setShader(new android.graphics.LinearGradient(innerL, innerT, innerL, innerB,
-                        0xFF6EEBFF, 0xFF1D88FF, android.graphics.Shader.TileMode.CLAMP));
+                        Ui.AERO_BLUE_TOP, Ui.AERO_BLUE_BOT, android.graphics.Shader.TileMode.CLAMP));
                 canvas.save();
                 canvas.clipPath(clipPath);
                 canvas.drawRect(innerL, innerT, fillR, innerB, fillPaint);
+                // Brilho superior Frutiger Aero
+                fillPaint.setShader(new android.graphics.LinearGradient(innerL, innerT, innerL, innerT + (innerB - innerT) * 0.52f,
+                        0x66FFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawRect(innerL, innerT, fillR, innerT + (innerB - innerT) * 0.52f, fillPaint);
                 canvas.restore();
                 fillPaint.setShader(null);
             }
@@ -422,8 +414,9 @@ final class ScraperSection {
                 canvas.drawText(pct, cx, cy, textOnFill);
                 canvas.restore();
             }
-            // Parte vazia: texto branco sobre o vidro escuro
+            // Parte vazia: cor adaptada ao tema atual (escuro no claro, claro no Noturno)
             if (fillR < innerR) {
+                textOnEmpty.setColor(Ui.themePrimaryText());
                 canvas.save();
                 canvas.clipRect(fillR, innerT, innerR, innerB);
                 canvas.drawText(pct, cx, cy, textOnEmpty);
